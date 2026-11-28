@@ -166,3 +166,76 @@ mod tests {
         }
     }
 }
+
+/// Ermittelt die MAC-Adresse eines Geräts im selben Subnetz (ARP). Für Adressen außerhalb
+/// der eigenen Subnetze gibt es keine Antwort: dort ist die MAC nur per Paketmitschnitt sichtbar.
+#[cfg(windows)]
+pub fn resolve_mac(ip: Ipv4Addr) -> Option<MacAddr> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::SendARP;
+    let mut mac = [0u8; 8];
+    let mut len = mac.len() as u32;
+    // SAFETY: Puffer und Länge passen zusammen; SendARP schreibt höchstens `len` Byte.
+    let rc = unsafe {
+        SendARP(
+            u32::from_ne_bytes(ip.octets()),
+            0,
+            mac.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    (rc == 0 && len == 6).then(|| MacAddr([mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]]))
+}
+
+#[cfg(unix)]
+pub fn resolve_mac(ip: Ipv4Addr) -> Option<MacAddr> {
+    let lookup = || {
+        let table = std::fs::read_to_string("/proc/net/arp").ok()?;
+        parse_proc_arp(&table, ip)
+    };
+    lookup().or_else(|| {
+        // Ein Datagramm an den Discard-Port löst eine ARP-Anfrage aus.
+        let sock = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+        let _ = sock.send_to(&[], (ip, 9));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        lookup()
+    })
+}
+
+#[cfg(not(any(windows, unix)))]
+pub fn resolve_mac(_ip: Ipv4Addr) -> Option<MacAddr> {
+    None
+}
+
+/// Sucht `ip` in `/proc/net/arp` (Spalten: IP, HW type, Flags, HW address, Mask, Device).
+#[cfg_attr(not(unix), allow(dead_code))]
+fn parse_proc_arp(table: &str, ip: Ipv4Addr) -> Option<MacAddr> {
+    table.lines().skip(1).find_map(|line| {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        let complete = cols.get(2).is_some_and(|f| *f != "0x0");
+        (cols.first()?.parse::<Ipv4Addr>().ok()? == ip && complete)
+            .then(|| cols.get(3)?.parse().ok())
+            .flatten()
+    })
+}
+
+#[cfg(test)]
+mod arp_tests {
+    use super::*;
+
+    #[test]
+    fn proc_arp_parsing() {
+        let t = "IP address       HW type     Flags       HW address            Mask     Device\n\
+                 192.168.178.1    0x1         0x2         3c:37:12:00:42:d0     *        eth0\n\
+                 192.168.178.9    0x1         0x0         00:00:00:00:00:00     *        eth0\n";
+        assert_eq!(
+            parse_proc_arp(t, "192.168.178.1".parse().unwrap()),
+            Some(MacAddr([0x3c, 0x37, 0x12, 0, 0x42, 0xd0]))
+        );
+        assert_eq!(
+            parse_proc_arp(t, "192.168.178.9".parse().unwrap()),
+            None,
+            "unvollständig"
+        );
+        assert_eq!(parse_proc_arp(t, "10.0.0.1".parse().unwrap()), None);
+    }
+}

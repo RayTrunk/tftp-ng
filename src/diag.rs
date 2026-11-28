@@ -90,6 +90,31 @@ pub struct DhcpOffer {
     pub pxe: bool,
 }
 
+/// Beschreibt, um welches Gerät es sich bei einem DHCP-Server handelt (MAC und Hersteller).
+/// Blockiert kurz für die ARP-Auflösung.
+pub fn identify_dhcp_server(ip: Ipv4Addr) -> String {
+    let ifaces = net::list_ipv4_interfaces().unwrap_or_default();
+    let on_link = ifaces.iter().any(|i| !i.is_loopback && i.contains(ip));
+    let mac = if on_link { net::resolve_mac(ip) } else { None };
+    server_identity(on_link, mac)
+}
+
+fn server_identity(on_link: bool, mac: Option<MacAddr>) -> String {
+    match (on_link, mac) {
+        (_, Some(mac)) => match crate::oui::vendor(mac.0) {
+            Some(vendor) => format!("MAC {mac}, Hersteller {vendor}"),
+            None if mac.0[0] & 0x02 != 0 => {
+                format!("MAC {mac}, lokal vergeben (z. B. VM oder Container)")
+            }
+            None => format!("MAC {mac}, Hersteller unbekannt"),
+        },
+        (true, None) => "MAC nicht ermittelbar".into(),
+        (false, None) => "anderes Subnetz als dieser Rechner – typisch für einen Router, Repeater oder \
+                          Access Point mit eigenem DHCP (oft Werkseinstellung); MAC nur per Paketmitschnitt sichtbar"
+            .into(),
+    }
+}
+
 /// Fremde DHCP-Server aus einer Scan-Antwortliste (eigene Adresse ausgenommen, ohne Duplikate).
 pub fn foreign_dhcp_servers(offers: &[DhcpOffer], own: Ipv4Addr) -> Vec<Ipv4Addr> {
     let mut servers: Vec<Ipv4Addr> = offers
@@ -366,14 +391,25 @@ async fn check_rogue_dhcp(profile: &Profile, own: &[(Proto, u16)]) -> Check {
         };
         return Check::new(level, "Kein fremder DHCP-Server im Netz gefunden", detail);
     }
+    let servers: Vec<Ipv4Addr> = foreign.iter().map(|(_, o)| o.server).collect();
+    let identities = tokio::task::spawn_blocking(move || {
+        servers
+            .into_iter()
+            .map(identify_dhcp_server)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
     let list: String = foreign
         .iter()
-        .map(|(via, o)| {
+        .enumerate()
+        .map(|(i, (via, o))| {
             format!(
-                "DHCP-Server {} bietet {} an{} (gesehen über {via})\n",
+                "DHCP-Server {} bietet {} an{} (gesehen über {via})\n    {}\n",
                 o.server,
                 o.offered,
-                if o.pxe { " (mit PXE)" } else { "" }
+                if o.pxe { " (mit PXE)" } else { "" },
+                identities.get(i).map_or("", String::as_str)
             )
         })
         .collect();
@@ -579,6 +615,20 @@ mod tests {
     async fn loopback_check_passes() {
         let c = check_tftp_loopback().await;
         assert_eq!(c.level, Level::Ok, "{c:?}");
+    }
+
+    #[test]
+    fn dhcp_server_identity_texts() {
+        let tenda = MacAddr([0xb8, 0x3a, 0x08, 0xb8, 0xc9, 0xa0]);
+        assert!(server_identity(true, Some(tenda)).contains("Hersteller Tenda"));
+        let local = MacAddr([0x02, 0x7f, 1, 2, 3, 4]);
+        assert!(server_identity(true, Some(local)).contains("lokal vergeben"));
+        assert_eq!(server_identity(true, None), "MAC nicht ermittelbar");
+        let off = server_identity(false, None);
+        assert!(
+            off.starts_with("anderes Subnetz") && !off.contains("  "),
+            "{off}"
+        );
     }
 
     #[test]

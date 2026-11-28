@@ -11,10 +11,10 @@ ISO-Mount, Diagnose und Leitplanken:
 | **TFTP** | RFC 1350, Option-Negotiation RFC 2347/2348/2349 (`blksize`, `tsize`, `timeout`), RFC 7440 `windowsize`, Read-Only als Standard, Upload-Jail, Path-Traversal-Schutz, netascii |
 | **HTTP** | GET/HEAD mit `Range`, Verzeichnislisten, UEFI-HTTP-Boot, optionaler PUT/POST-Upload ins Jail |
 | **Templates** | Fehlende Gerätedateien (`SEP<MAC>.cnf.xml`, `<MAC>.cfg` …) aus Vorlagen mit Platzhaltern rendern |
-| **ISO-Mount** | `.iso`-Images ohne Entpacken unter `/iso/<name>/` per TFTP und HTTP ausliefern |
+| **ISO-Mount** | `.iso`-Images ohne Entpacken unter `/iso/<name>/` per TFTP und HTTP ausliefern; für Debian-Live-ISOs erzeugt tftp-NG ein iPXE-Bootmenü, solange kein eigenes `boot.ipxe` vorliegt |
 | **Syslog** | RFC 3164 & 5424, Filter nach Severity/Quelle/Volltext, Export, Mitschnitt in Datei |
 | **DHCP / ProxyDHCP** | Pool, Option 66/67, Architektur-Erkennung (Option 93), iPXE-Chainload-Weiche (Option 77), UEFI-HTTP-Boot (Option 60 `HTTPClient`), PXE-Port 4011 |
-| **Diagnose** | Rogue-DHCP-Scan, Port-Konflikte, TFTP-Loopback-Test, Firewall-Hinweise |
+| **Diagnose** | Rogue-DHCP-Scan mit MAC und Hersteller des fremden Servers, Port-Konflikte, TFTP-Loopback-Test, Firewall-Hinweise |
 | **Leitplanken** | Auto-Shutdown-Timer, IP-/CIDR-Whitelist, kein Überschreiben vorhandener Uploads, Full-DHCP läuft bei fremdem DHCP-Server für die Sitzung als ProxyDHCP; lässt sich das nicht prüfen, startet DHCP gar nicht (`rogue_guard`) |
 
 ## Bauen mit Cargo
@@ -70,6 +70,7 @@ max_windowsize = 64
 [profiles.pxe-install.http]
 enabled = true
 port = 8080
+boot_menu = true                  # fehlt boot.ipxe: Menü für Live-ISOs (Debian-Live-Aufbau) erzeugen
 
 [profiles.pxe-install.dhcp]
 enabled = true

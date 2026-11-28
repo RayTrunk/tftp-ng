@@ -79,6 +79,9 @@ pub struct HttpConfig {
     pub root_dir: Option<PathBuf>,
     /// PUT/POST-Uploads in das Upload-Verzeichnis erlauben.
     pub allow_upload: bool,
+    /// Fehlt das iPXE-Skript (`dhcp.boot.ipxe_script`), ein Bootmenü für die eingebundenen
+    /// Live-ISOs erzeugen.
+    pub boot_menu: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -204,6 +207,7 @@ impl Default for HttpConfig {
             port: 8080,
             root_dir: None,
             allow_upload: false,
+            boot_menu: true,
         }
     }
 }

@@ -127,6 +127,13 @@ fn http_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.label("Upload (PUT/POST)");
                 ui.checkbox(&mut p.http.allow_upload, "erlauben (nur ins Upload-Jail)");
                 ui.end_row();
+                ui.label("Bootmenü");
+                ui.checkbox(&mut p.http.boot_menu, "für Live-ISOs erzeugen")
+                    .on_hover_text(format!(
+                        "Fehlt {} im Root-Verzeichnis, wird ein iPXE-Menü für die eingebundenen                          Live-ISOs (Debian-Live-Aufbau) ausgeliefert. Eine eigene Datei hat Vorrang.",
+                        p.dhcp.boot.ipxe_script
+                    ));
+                ui.end_row();
                 ui.label("Eigenes Root");
                 widgets::opt_path_field(ui, "http-root", &mut p.http.root_dir, 220.0);
                 ui.end_row();

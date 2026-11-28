@@ -5,9 +5,11 @@
 //! 2. `/iso/<name>/…` → Inhalt eines eingebundenen ISO-Images (read-only)
 //! 3. Datei im Root-Verzeichnis (bei Bedarf case-insensitive gesucht)
 //! 4. Fehlt sie und passt eine Template-Regel → Template im Speicher rendern
+//! 5. Fehlt das iPXE-Skript → Bootmenü für eingebundene Live-ISOs erzeugen ([`bootmenu`])
 //!
 //! Uploads werden ausschließlich über [`resolve_upload`] in das Write-Jail aufgelöst.
 
+pub mod bootmenu;
 pub mod iso;
 pub mod template;
 
@@ -159,6 +161,7 @@ pub struct Vfs {
     root_canon: PathBuf,
     isos: BTreeMap<String, Arc<IsoImage>>,
     templates: Vec<TemplateRule>,
+    boot_menu: Option<(bootmenu::BootMenu, bootmenu::IsoLayouts)>,
 }
 
 impl Vfs {
@@ -203,9 +206,27 @@ impl Vfs {
                 root_canon,
                 isos,
                 templates,
+                boot_menu: None,
             },
             warnings,
         ))
+    }
+
+    /// Bietet unter `menu.script` ein erzeugtes iPXE-Bootmenü an, solange keine echte Datei
+    /// dieses Namens existiert. Liefert die bootfähig erkannten ISOs zurück.
+    pub fn enable_boot_menu(&mut self, menu: bootmenu::BootMenu) -> Vec<String> {
+        let isos: Vec<_> = self
+            .isos
+            .iter()
+            .map(|(name, img)| (name.clone(), bootmenu::detect(img)))
+            .collect();
+        let bootable = isos
+            .iter()
+            .filter(|(_, l)| l.is_some())
+            .map(|(n, _)| n.clone())
+            .collect();
+        self.boot_menu = Some((menu, isos));
+        bootable
     }
 
     pub fn root(&self) -> &Path {
@@ -272,7 +293,13 @@ impl Vfs {
                     }))
                 }
             }
-            None => self.render_template(&parts, client).map(Entry::File),
+            None => match self.render_template(&parts, client) {
+                Err(VfsError::NotFound) => self
+                    .render_boot_menu(&parts, client)
+                    .map(Entry::File)
+                    .ok_or(VfsError::NotFound),
+                other => other.map(Entry::File),
+            },
         }
     }
 
@@ -312,6 +339,17 @@ impl Vfs {
             return Err(VfsError::Denied("Pfad verlässt das Root-Verzeichnis"));
         }
         Ok(Some(canon))
+    }
+
+    fn render_boot_menu(&self, parts: &[String], client: &ClientInfo) -> Option<Content> {
+        let (menu, isos) = self.boot_menu.as_ref()?;
+        let [name] = parts else { return None };
+        if !name.eq_ignore_ascii_case(&menu.script) || isos.is_empty() {
+            return None;
+        }
+        tracing::info!(target: "core", "{name} fehlt im Root-Verzeichnis – Bootmenü für eingebundene ISOs erzeugt");
+        let script = bootmenu::render(client.server_ip, menu.http_port, isos);
+        Some(Content::memory(script.into_bytes(), ContentKind::Template))
     }
 
     fn render_template(&self, parts: &[String], client: &ClientInfo) -> Result<Content, VfsError> {

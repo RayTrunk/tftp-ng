@@ -25,6 +25,7 @@ use crate::servers::tftp::{TftpContext, TftpServer};
 use crate::shutdown::{ShutdownController, format_remaining};
 use crate::state::{ServiceStatus, SharedState, lock};
 use crate::vfs::Vfs;
+use crate::vfs::bootmenu::BootMenu;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Proto {
@@ -151,7 +152,10 @@ impl Supervisor {
                     return Ok(None);
                 }
                 cfg.mode = DhcpMode::Proxy;
-                let list: Vec<String> = foreign.iter().map(ToString::to_string).collect();
+                let list: Vec<String> = foreign
+                    .iter()
+                    .map(|ip| format!("{ip}: {}", diag::identify_dhcp_server(*ip)))
+                    .collect();
                 let msg = format!(
                     "Fremder DHCP-Server aktiv ({}) – auf ProxyDHCP umgeschaltet, es werden keine IP-Adressen vergeben",
                     list.join(", ")
@@ -187,12 +191,27 @@ impl Supervisor {
         } else {
             Vec::new()
         };
-        let (vfs, warnings) = Vfs::new(&root, &p.iso_mounts, templates)?;
+        let (mut vfs, warnings) = Vfs::new(&root, &p.iso_mounts, templates)?;
         for w in warnings {
             warn!(target: "core", "{w}");
         }
         for name in vfs.iso_names() {
             info!(target: "core", "ISO eingebunden: /iso/{name}/");
+        }
+        let boot_menu = (p.http.enabled && p.http.boot_menu).then(|| BootMenu {
+            script: p.dhcp.boot.ipxe_script.clone(),
+            http_port: p.http.port,
+        });
+        if let Some(menu) = &boot_menu {
+            let bootable = vfs.enable_boot_menu(menu.clone());
+            if !bootable.is_empty() {
+                info!(
+                    target: "core",
+                    "Live-ISO erkannt ({}) – fehlt {}, wird ein Bootmenü erzeugt",
+                    bootable.join(", "),
+                    menu.script
+                );
+            }
         }
         let vfs = Arc::new(vfs);
         let filter = ClientFilter::new(p.security.allowed_clients.clone());
@@ -245,7 +264,12 @@ impl Supervisor {
                     } else {
                         Vec::new()
                     };
-                    Vfs::new(&dir, &p.iso_mounts, rules).map(|(v, _)| Arc::new(v))
+                    Vfs::new(&dir, &p.iso_mounts, rules).map(|(mut v, _)| {
+                        if let Some(menu) = &boot_menu {
+                            v.enable_boot_menu(menu.clone());
+                        }
+                        Arc::new(v)
+                    })
                 }
                 None => Ok(vfs.clone()),
             };

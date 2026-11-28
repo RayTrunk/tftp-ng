@@ -11,6 +11,7 @@ pub mod diag;
 pub mod gui;
 pub mod logging;
 pub mod net;
+pub mod oui;
 pub mod security;
 pub mod servers;
 pub mod shutdown;
