@@ -12,7 +12,7 @@ mit GUI für Ad-hoc-Einsätze und Headless-Modus für Automatisierung.
 | **Syslog** | RFC 3164 & 5424, Filter nach Severity/Quelle/Volltext, Export, Mitschnitt in Datei |
 | **DHCP / ProxyDHCP** | Pool, Option 66/67, Architektur-Erkennung (Option 93), iPXE-Chainload-Weiche (Option 77), UEFI-HTTP-Boot (Option 60 `HTTPClient`), PXE-Port 4011 |
 | **Diagnose** | Rogue-DHCP-Scan, Port-Konflikte, TFTP-Loopback-Test, Firewall-Hinweise |
-| **Leitplanken** | Auto-Shutdown-Timer, IP-/CIDR-Whitelist, kein Überschreiben vorhandener Uploads |
+| **Leitplanken** | Auto-Shutdown-Timer, IP-/CIDR-Whitelist, kein Überschreiben vorhandener Uploads, Full-DHCP weicht bei fremdem DHCP-Server automatisch auf ProxyDHCP aus |
 
 ## Bauen
 
@@ -60,6 +60,8 @@ port = 8080
 [profiles.pxe-install.dhcp]
 enabled = true
 mode = "proxy"                    # oder "full" (eigener Adresspool – nur in isolierten Netzen!)
+rogue_guard = true                # nur "full": antwortet beim Start ein fremder DHCP-Server,
+                                  # wird automatisch auf ProxyDHCP umgeschaltet (keine Adressvergabe)
 
 [profiles.pxe-install.dhcp.boot]
 bios = "undionly.kpxe"            # Option 93 = 0x0000

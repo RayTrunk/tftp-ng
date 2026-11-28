@@ -90,6 +90,18 @@ pub struct DhcpOffer {
     pub pxe: bool,
 }
 
+/// Fremde DHCP-Server aus einer Scan-Antwortliste (eigene Adresse ausgenommen, ohne Duplikate).
+pub fn foreign_dhcp_servers(offers: &[DhcpOffer], own: Ipv4Addr) -> Vec<Ipv4Addr> {
+    let mut servers: Vec<Ipv4Addr> = offers
+        .iter()
+        .map(|o| o.server)
+        .filter(|s| *s != own)
+        .collect();
+    servers.sort_unstable();
+    servers.dedup();
+    servers
+}
+
 /// Führt alle Prüfungen aus. `own_ports` sind die Ports, die tftp-NG gerade selbst hält.
 pub async fn run_probe(profile: &Profile, own_ports: &[(Proto, u16)]) -> Report {
     let mut report = Report::default();
@@ -567,6 +579,27 @@ mod tests {
     async fn loopback_check_passes() {
         let c = check_tftp_loopback().await;
         assert_eq!(c.level, Level::Ok, "{c:?}");
+    }
+
+    #[test]
+    fn foreign_servers_exclude_own_and_duplicates() {
+        let offer = |s: [u8; 4]| DhcpOffer {
+            server: Ipv4Addr::from(s),
+            offered: Ipv4Addr::new(10, 0, 0, 50),
+            pxe: false,
+        };
+        let own = Ipv4Addr::new(10, 0, 0, 1);
+        let offers = [
+            offer([10, 0, 0, 1]),
+            offer([10, 0, 0, 254]),
+            offer([10, 0, 0, 7]),
+            offer([10, 0, 0, 254]),
+        ];
+        assert_eq!(
+            foreign_dhcp_servers(&offers, own),
+            vec![Ipv4Addr::new(10, 0, 0, 7), Ipv4Addr::new(10, 0, 0, 254)]
+        );
+        assert!(foreign_dhcp_servers(&[offer([10, 0, 0, 1])], own).is_empty());
     }
 
     #[test]

@@ -12,7 +12,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
-use crate::config::{DhcpMode, Profile};
+use crate::config::{DhcpConfig, DhcpMode, Profile};
+use crate::diag;
 use crate::logging::LogBuffer;
 use crate::net;
 use crate::security::ClientFilter;
@@ -54,7 +55,12 @@ impl RunConfig {
 pub struct StartReport {
     pub started: Vec<(ServiceKind, String)>,
     pub failed: Vec<(ServiceKind, String)>,
+    /// Hinweise, die der Nutzer sehen sollte (z. B. automatischer Wechsel auf ProxyDHCP).
+    pub warnings: Vec<String>,
 }
+
+/// Wartezeit des Rogue-DHCP-Scans vor dem Start im Full-Modus.
+const ROGUE_SCAN_WAIT: Duration = Duration::from_secs(2);
 
 struct Running {
     shutdown: ShutdownController,
@@ -117,6 +123,45 @@ impl Supervisor {
         &self.rt
     }
 
+    /// Sucht vor dem Start im Full-Modus nach fremden DHCP-Servern. Antwortet einer, wird für
+    /// diese Sitzung auf ProxyDHCP umgeschaltet: Adressen vergibt dann nur der vorhandene Server,
+    /// tftp-NG liefert weiterhin die PXE-Bootinformationen. Rückgabe: Hinweis für den Nutzer.
+    fn rogue_guard(&self, cfg: &mut DhcpConfig, server_ip: Ipv4Addr) -> Option<String> {
+        let device = net::find_interface(server_ip)
+            .ok()
+            .flatten()
+            .map(|i| i.name);
+        info!(target: "dhcp", "Suche nach fremden DHCP-Servern über {server_ip} …");
+        match self.rt.block_on(diag::scan_dhcp(
+            server_ip,
+            device.as_deref(),
+            ROGUE_SCAN_WAIT,
+        )) {
+            Ok(offers) => {
+                let foreign = diag::foreign_dhcp_servers(&offers, server_ip);
+                if foreign.is_empty() {
+                    info!(target: "dhcp", "Kein fremder DHCP-Server gefunden – Standard-DHCP wird gestartet");
+                    return None;
+                }
+                cfg.mode = DhcpMode::Proxy;
+                let list: Vec<String> = foreign.iter().map(ToString::to_string).collect();
+                let msg = format!(
+                    "Fremder DHCP-Server aktiv ({}) – auf ProxyDHCP umgeschaltet, es werden keine IP-Adressen vergeben",
+                    list.join(", ")
+                );
+                warn!(target: "dhcp", "{msg}");
+                Some(msg)
+            }
+            Err(e) => {
+                let msg = format!(
+                    "Prüfung auf fremde DHCP-Server nicht möglich ({e}) – Standard-DHCP startet ungeprüft"
+                );
+                warn!(target: "dhcp", "{msg}");
+                Some(msg)
+            }
+        }
+    }
+
     /// Startet alle aktivierten Dienste. Ein laufender Satz wird vorher gestoppt.
     /// Einzelne Bind-Fehler brechen nicht ab, sondern landen im [`StartReport`].
     pub fn start(&self, rc: &RunConfig) -> Result<StartReport> {
@@ -154,6 +199,7 @@ impl Supervisor {
 
         let _guard = self.rt.enter();
         let mut report = StartReport::default();
+        let mut warnings = Vec::new();
         let mut tasks = vec![shutdown.spawn_timer()];
         let mut ports = Vec::new();
         let mut record = |kind: ServiceKind, r: std::result::Result<String, String>| match r {
@@ -288,8 +334,16 @@ impl Supervisor {
                 .ok()
                 .flatten()
                 .map(|i| i.name);
+            let mut cfg = p.dhcp.clone();
+            if cfg.mode == DhcpMode::Full
+                && cfg.rogue_guard
+                && let Some(msg) = self.rogue_guard(&mut cfg, server_ip)
+            {
+                warnings.push(msg);
+            }
+            let proxy = cfg.mode == DhcpMode::Proxy;
             let ctx = DhcpContext {
-                cfg: p.dhcp.clone(),
+                cfg,
                 server_ip,
                 bind_ip: p.interface,
                 device,
@@ -302,7 +356,7 @@ impl Supervisor {
                     let desc = srv.describe();
                     tasks.push(self.rt.spawn(srv.run(shutdown.token())));
                     ports.push((Proto::Udp, SERVER_PORT));
-                    if p.dhcp.mode == DhcpMode::Proxy {
+                    if proxy {
                         ports.push((Proto::Udp, PXE_PORT));
                     }
                     desc
@@ -332,6 +386,7 @@ impl Supervisor {
             tasks,
             ports,
         });
+        report.warnings = warnings;
         Ok(report)
     }
 

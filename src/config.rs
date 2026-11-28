@@ -130,6 +130,9 @@ pub struct DhcpConfig {
     /// Option 66 / siaddr; nicht gesetzt = Adresse des gebundenen Interfaces.
     pub next_server: Option<Ipv4Addr>,
     pub boot: BootFiles,
+    /// Nur Modus "full": vor dem Start nach fremden DHCP-Servern suchen und bei einem Fund
+    /// für die Sitzung auf ProxyDHCP ausweichen, damit nie zwei Server Adressen vergeben.
+    pub rogue_guard: bool,
 }
 
 /// Bootfiles je nach Client-Architektur (Option 93, RFC 4578) bzw. iPXE (Option 77).
@@ -228,6 +231,7 @@ impl Default for DhcpConfig {
             lease_secs: 3600,
             next_server: None,
             boot: BootFiles::default(),
+            rogue_guard: true,
         }
     }
 }

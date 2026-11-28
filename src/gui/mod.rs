@@ -280,7 +280,12 @@ impl GuiApp {
                     self.running_profile = None;
                 } else if report.failed.is_empty() {
                     let names: Vec<_> = report.started.iter().map(|(k, _)| k.label()).collect();
-                    self.set_status(format!("Gestartet: {}", names.join(", ")), false);
+                    let mut msg = format!("Gestartet: {}", names.join(", "));
+                    for w in &report.warnings {
+                        msg.push_str(" – ");
+                        msg.push_str(w);
+                    }
+                    self.set_status(msg, !report.warnings.is_empty());
                 } else {
                     let errs: Vec<_> = report
                         .failed

@@ -45,6 +45,11 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                     RichText::new("Achtung: Vergibt selbst IP-Adressen – nur in isolierten Netzen ohne anderen DHCP-Server verwenden!")
                         .color(theme::YELLOW),
                 );
+                ui.checkbox(
+                    &mut d.rogue_guard,
+                    "Schutz: bei fremdem DHCP-Server automatisch auf ProxyDHCP umschalten",
+                )
+                .on_hover_text("Vor dem Start wird 2 s lang nach anderen DHCP-Servern gesucht. Antwortet einer, vergibt tftp-NG keine Adressen, sondern liefert nur PXE-Bootinformationen.");
             }
         }
         ui.add_space(4.0);
