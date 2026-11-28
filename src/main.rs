@@ -70,6 +70,7 @@ fn run() -> Result<ExitCode> {
 
     let (profile_name, profile) = loaded.config.profile(cli.profile.as_deref())?;
     let (profile_name, mut profile) = (profile_name.to_string(), profile.clone());
+    let disk_profile = profile.clone();
     cli.apply_overrides(&mut profile)?;
 
     let gui = cfg!(feature = "gui") && !cli.headless && !cli.probe;
@@ -120,13 +121,22 @@ fn run() -> Result<ExitCode> {
 
     #[cfg(feature = "gui")]
     {
-        // CLI-Overrides gelten für die Sitzung; gespeichert wird erst per Klick auf „Speichern“.
+        // CLI-Overrides gelten nur für die Sitzung: „Speichern“ schreibt die Dateiwerte zurück,
+        // solange der Nutzer die betroffenen Felder nicht selbst ändert.
+        let overrides = cli.has_overrides().then(|| tftp_ng::cli::SessionOverrides {
+            profile: profile_name.clone(),
+            disk: disk_profile,
+            session: profile.clone(),
+            disk_active: (cli.profile.is_some() && loaded.config.active_profile != profile_name)
+                .then(|| loaded.config.active_profile.clone()),
+        });
         loaded.config.profiles.insert(profile_name.clone(), profile);
         let init = tftp_ng::gui::GuiInit {
             started,
             config: loaded.config,
             config_path: loaded.path,
             profile_name,
+            overrides,
             supervisor: supervisor.clone(),
         };
         let result = tftp_ng::gui::run(init);
@@ -134,6 +144,6 @@ fn run() -> Result<ExitCode> {
         result?;
     }
     #[cfg(not(feature = "gui"))]
-    let _ = (&mut loaded, started);
+    let _ = (&mut loaded, started, disk_profile);
     Ok(ExitCode::SUCCESS)
 }

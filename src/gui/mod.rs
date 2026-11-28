@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use anyhow::anyhow;
 use eframe::egui::{self, Align, Button, Layout, RichText, Ui, vec2};
 
+use crate::cli::SessionOverrides;
 use crate::config::{Config, Profile};
 use crate::diag::Report;
 use crate::logging::LogEntry;
@@ -38,6 +39,8 @@ pub struct GuiInit {
     pub config: Config,
     pub config_path: PathBuf,
     pub profile_name: String,
+    /// CLI-Overrides dieser Sitzung; werden beim Speichern nicht in die Datei übernommen.
+    pub overrides: Option<SessionOverrides>,
     pub supervisor: Arc<Supervisor>,
 }
 
@@ -84,6 +87,9 @@ pub struct GuiApp {
     config_path: PathBuf,
     selected: String,
     running_profile: Option<(String, Profile)>,
+    overrides: Option<SessionOverrides>,
+    /// DHCP läuft als ProxyDHCP, weil der Schutz beim Start einen fremden Server fand.
+    pub(crate) dhcp_fallback: bool,
     tab: Tab,
     interfaces: Vec<NetInterface>,
     emblem: Option<egui::TextureHandle>,
@@ -155,6 +161,8 @@ impl GuiApp {
             rename_buf: init.profile_name.clone(),
             selected: init.profile_name,
             running_profile: None,
+            overrides: init.overrides,
+            dhcp_fallback: false,
             tab: Tab::Dashboard,
             interfaces: net::list_ipv4_interfaces().unwrap_or_default(),
             status: None,
@@ -273,6 +281,7 @@ impl GuiApp {
         };
         match self.sup.start(&rc) {
             Ok(report) => {
+                self.dhcp_fallback = report.dhcp_proxy_fallback;
                 self.running_profile = Some((rc.profile_name.clone(), rc.profile));
                 if report.started.is_empty() && report.failed.is_empty() {
                     self.set_status("Im Profil ist kein Dienst aktiviert", true);
@@ -302,6 +311,7 @@ impl GuiApp {
     fn stop(&mut self) {
         self.sup.stop();
         self.running_profile = None;
+        self.dhcp_fallback = false;
         self.set_status("Alle Dienste gestoppt", false);
     }
 
@@ -311,7 +321,11 @@ impl GuiApp {
             self.set_status(format!("Nicht gespeichert: {e:#}"), true);
             return;
         }
-        match self.config.save(&self.config_path) {
+        let mut to_save = self.config.clone();
+        if let Some(o) = &self.overrides {
+            o.strip(&mut to_save);
+        }
+        match to_save.save(&self.config_path) {
             Ok(()) => {
                 self.saved = self.config.clone();
                 self.set_status(

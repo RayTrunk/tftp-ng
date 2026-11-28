@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{ArgAction, Parser};
 
-use crate::config::Profile;
+use crate::config::{Config, Profile};
 
 #[derive(Debug, Clone, Parser)]
 #[command(
@@ -59,7 +59,50 @@ pub struct Cli {
     pub verbose: u8,
 }
 
+/// Was die CLI für diese Sitzung überschrieben hat. „Speichern“ in der GUI schreibt diese
+/// Werte nicht in die Datei, solange der Nutzer das jeweilige Feld nicht selbst ändert.
+#[derive(Debug, Clone)]
+pub struct SessionOverrides {
+    pub profile: String,
+    /// Profil, wie es in der Datei steht.
+    pub disk: Profile,
+    /// Profil mit den CLI-Overrides.
+    pub session: Profile,
+    /// `active_profile` aus der Datei, wenn `-p` ein anderes Profil gewählt hat.
+    pub disk_active: Option<String>,
+}
+
+impl SessionOverrides {
+    /// Setzt Felder, die noch den CLI-Wert tragen, vor dem Speichern auf den Dateiwert zurück.
+    pub fn strip(&self, config: &mut Config) {
+        if let Some(p) = config.profiles.get_mut(&self.profile) {
+            if p.interface == self.session.interface {
+                p.interface = self.disk.interface;
+            }
+            if p.root_dir == self.session.root_dir {
+                p.root_dir = self.disk.root_dir.clone();
+            }
+            if p.auto_shutdown_minutes == self.session.auto_shutdown_minutes {
+                p.auto_shutdown_minutes = self.disk.auto_shutdown_minutes;
+            }
+        }
+        if let Some(active) = &self.disk_active
+            && config.active_profile == self.profile
+        {
+            config.active_profile = active.clone();
+        }
+    }
+}
+
 impl Cli {
+    /// `true`, wenn die CLI irgendetwas am Profil oder an der Profilwahl überschreibt.
+    pub fn has_overrides(&self) -> bool {
+        self.profile.is_some()
+            || self.interface.is_some()
+            || self.root.is_some()
+            || self.auto_shutdown.is_some()
+    }
+
     /// Überträgt CLI-Overrides in das Profil.
     ///
     /// Ein per CLI angegebenes `--root` wird relativ zum aktuellen Arbeitsverzeichnis
@@ -87,6 +130,33 @@ mod tests {
     #[test]
     fn clap_definition_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn save_keeps_disk_values_unless_user_changed_them() {
+        let mut config = Config::default();
+        let disk = config.profiles["default"].clone();
+        let mut session = disk.clone();
+        session.interface = Ipv4Addr::new(10, 1, 2, 3);
+        session.root_dir = "D:/images".into();
+        session.auto_shutdown_minutes = 15;
+        let o = SessionOverrides {
+            profile: "default".into(),
+            disk: disk.clone(),
+            session: session.clone(),
+            disk_active: Some("pxe-install".into()),
+        };
+        config.active_profile = "default".into();
+        let mut changed = session.clone();
+        changed.auto_shutdown_minutes = 30; // vom Nutzer in der GUI geändert
+        config.profiles.insert("default".into(), changed);
+
+        o.strip(&mut config);
+        let p = &config.profiles["default"];
+        assert_eq!(p.interface, disk.interface);
+        assert_eq!(p.root_dir, disk.root_dir);
+        assert_eq!(p.auto_shutdown_minutes, 30);
+        assert_eq!(config.active_profile, "pxe-install");
     }
 
     #[test]

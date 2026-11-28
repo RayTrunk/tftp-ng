@@ -25,6 +25,13 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
 }
 
 fn network_section(app: &mut GuiApp, ui: &mut Ui) {
+    if app.dhcp_fallback {
+        ui.label(
+            RichText::new("Läuft gerade als ProxyDHCP: Beim Start hat ein fremder DHCP-Server geantwortet, deshalb vergibt tftp-NG keine Adressen.")
+                .color(theme::YELLOW),
+        );
+        ui.add_space(4.0);
+    }
     let server_ip = effective_server_ip(app.profile());
     let p = app.profile_mut();
     let d = &mut p.dhcp;
@@ -49,7 +56,7 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                     &mut d.rogue_guard,
                     "Schutz: bei fremdem DHCP-Server automatisch auf ProxyDHCP umschalten",
                 )
-                .on_hover_text("Vor dem Start wird 2 s lang nach anderen DHCP-Servern gesucht. Antwortet einer, vergibt tftp-NG keine Adressen, sondern liefert nur PXE-Bootinformationen.");
+                .on_hover_text("Vor dem Start wird 2 s lang nach anderen DHCP-Servern gesucht. Antwortet einer, vergibt tftp-NG keine Adressen, sondern liefert nur PXE-Bootinformationen. Scheitert die Suche, startet DHCP nicht.");
             }
         }
         ui.add_space(4.0);

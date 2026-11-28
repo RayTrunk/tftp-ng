@@ -57,6 +57,8 @@ pub struct StartReport {
     pub failed: Vec<(ServiceKind, String)>,
     /// Hinweise, die der Nutzer sehen sollte (z. B. automatischer Wechsel auf ProxyDHCP).
     pub warnings: Vec<String>,
+    /// Full-DHCP wurde wegen eines fremden DHCP-Servers als ProxyDHCP gestartet.
+    pub dhcp_proxy_fallback: bool,
 }
 
 /// Wartezeit des Rogue-DHCP-Scans vor dem Start im Full-Modus.
@@ -125,8 +127,13 @@ impl Supervisor {
 
     /// Sucht vor dem Start im Full-Modus nach fremden DHCP-Servern. Antwortet einer, wird für
     /// diese Sitzung auf ProxyDHCP umgeschaltet: Adressen vergibt dann nur der vorhandene Server,
-    /// tftp-NG liefert weiterhin die PXE-Bootinformationen. Rückgabe: Hinweis für den Nutzer.
-    fn rogue_guard(&self, cfg: &mut DhcpConfig, server_ip: Ipv4Addr) -> Option<String> {
+    /// tftp-NG liefert weiterhin die PXE-Bootinformationen. `Ok(Some(..))` = Hinweis für den Nutzer.
+    /// Scheitert der Scan, wird DHCP nicht gestartet (`Err`): ungeprüft keine Adressvergabe.
+    fn rogue_guard(
+        &self,
+        cfg: &mut DhcpConfig,
+        server_ip: Ipv4Addr,
+    ) -> std::result::Result<Option<String>, String> {
         let device = net::find_interface(server_ip)
             .ok()
             .flatten()
@@ -141,7 +148,7 @@ impl Supervisor {
                 let foreign = diag::foreign_dhcp_servers(&offers, server_ip);
                 if foreign.is_empty() {
                     info!(target: "dhcp", "Kein fremder DHCP-Server gefunden – Standard-DHCP wird gestartet");
-                    return None;
+                    return Ok(None);
                 }
                 cfg.mode = DhcpMode::Proxy;
                 let list: Vec<String> = foreign.iter().map(ToString::to_string).collect();
@@ -150,15 +157,11 @@ impl Supervisor {
                     list.join(", ")
                 );
                 warn!(target: "dhcp", "{msg}");
-                Some(msg)
+                Ok(Some(msg))
             }
-            Err(e) => {
-                let msg = format!(
-                    "Prüfung auf fremde DHCP-Server nicht möglich ({e}) – Standard-DHCP startet ungeprüft"
-                );
-                warn!(target: "dhcp", "{msg}");
-                Some(msg)
-            }
+            Err(e) => Err(format!(
+                "Prüfung auf fremde DHCP-Server nicht möglich ({e}) – Standard-DHCP nicht gestartet. ProxyDHCP verwenden oder den Schutz (rogue_guard) abschalten."
+            )),
         }
     }
 
@@ -200,6 +203,7 @@ impl Supervisor {
         let _guard = self.rt.enter();
         let mut report = StartReport::default();
         let mut warnings = Vec::new();
+        let mut dhcp_fallback = false;
         let mut tasks = vec![shutdown.spawn_timer()];
         let mut ports = Vec::new();
         let mut record = |kind: ServiceKind, r: std::result::Result<String, String>| match r {
@@ -335,32 +339,40 @@ impl Supervisor {
                 .flatten()
                 .map(|i| i.name);
             let mut cfg = p.dhcp.clone();
-            if cfg.mode == DhcpMode::Full
-                && cfg.rogue_guard
-                && let Some(msg) = self.rogue_guard(&mut cfg, server_ip)
-            {
-                warnings.push(msg);
-            }
-            let proxy = cfg.mode == DhcpMode::Proxy;
-            let ctx = DhcpContext {
-                cfg,
-                server_ip,
-                bind_ip: p.interface,
-                device,
-                http_base: http_base.clone(),
-                state: self.state.clone(),
+            let guard = if cfg.mode == DhcpMode::Full && cfg.rogue_guard {
+                self.rogue_guard(&mut cfg, server_ip)
+            } else {
+                Ok(None)
             };
-            let r = DhcpServer::bind(ctx)
-                .map_err(|e| bind_hint(&e, SERVER_PORT))
-                .map(|srv| {
-                    let desc = srv.describe();
-                    tasks.push(self.rt.spawn(srv.run(shutdown.token())));
-                    ports.push((Proto::Udp, SERVER_PORT));
-                    if proxy {
-                        ports.push((Proto::Udp, PXE_PORT));
+            let r = match guard {
+                Err(msg) => Err(msg),
+                Ok(note) => {
+                    if let Some(msg) = note {
+                        warnings.push(msg);
+                        dhcp_fallback = true;
                     }
-                    desc
-                });
+                    let proxy = cfg.mode == DhcpMode::Proxy;
+                    let ctx = DhcpContext {
+                        cfg,
+                        server_ip,
+                        bind_ip: p.interface,
+                        device,
+                        http_base: http_base.clone(),
+                        state: self.state.clone(),
+                    };
+                    DhcpServer::bind(ctx)
+                        .map_err(|e| bind_hint(&e, SERVER_PORT))
+                        .map(|srv| {
+                            let desc = srv.describe();
+                            tasks.push(self.rt.spawn(srv.run(shutdown.token())));
+                            ports.push((Proto::Udp, SERVER_PORT));
+                            if proxy {
+                                ports.push((Proto::Udp, PXE_PORT));
+                            }
+                            desc
+                        })
+                }
+            };
             record(ServiceKind::Dhcp, r);
         }
 
@@ -387,6 +399,7 @@ impl Supervisor {
             ports,
         });
         report.warnings = warnings;
+        report.dhcp_proxy_fallback = dhcp_fallback;
         Ok(report)
     }
 
