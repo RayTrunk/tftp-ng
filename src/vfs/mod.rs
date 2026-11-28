@@ -42,10 +42,15 @@ pub enum VfsError {
 impl fmt::Display for VfsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound => f.write_str("Datei nicht gefunden"),
-            Self::Denied(why) => write!(f, "Zugriff verweigert ({why})"),
-            Self::AlreadyExists => f.write_str("Datei existiert bereits"),
-            Self::Io(e) => write!(f, "E/A-Fehler: {e}"),
+            Self::NotFound => f.write_str(crate::tr!("Datei nicht gefunden", "File not found")),
+            Self::Denied(why) => f.write_str(&crate::trf!(
+                "Zugriff verweigert ({why})",
+                "Access denied ({why})"
+            )),
+            Self::AlreadyExists => {
+                f.write_str(crate::tr!("Datei existiert bereits", "File already exists"))
+            }
+            Self::Io(e) => f.write_str(&crate::trf!("E/A-Fehler: {e}", "I/O error: {e}")),
         }
     }
 }
@@ -56,7 +61,9 @@ impl From<io::Error> for VfsError {
     fn from(e: io::Error) -> Self {
         match e.kind() {
             io::ErrorKind::NotFound => Self::NotFound,
-            io::ErrorKind::PermissionDenied => Self::Denied("Dateisystem-Rechte"),
+            io::ErrorKind::PermissionDenied => {
+                Self::Denied(crate::tr!("Dateisystem-Rechte", "file system permissions"))
+            }
             _ => Self::Io(e),
         }
     }
@@ -133,7 +140,10 @@ impl Content {
     /// Liest den gesamten Inhalt (nur für kleine Dateien gedacht, z. B. netascii).
     pub async fn read_all(&self, limit: u64) -> io::Result<Vec<u8>> {
         if self.len > limit {
-            return Err(io::Error::other(format!("Datei größer als {limit} Bytes")));
+            return Err(io::Error::other(crate::trf!(
+                "Datei größer als {limit} Bytes",
+                "File larger than {limit} bytes"
+            )));
         }
         let mut out = Vec::with_capacity(self.len as usize);
         self.open(0).await?.read_to_end(&mut out).await?;
@@ -175,7 +185,11 @@ impl Vfs {
         let root_canon = root.canonicalize().map_err(|e| {
             io::Error::new(
                 e.kind(),
-                format!("Root-Verzeichnis {}: {e}", root.display()),
+                crate::trf!(
+                    "Root-Verzeichnis {}: {e}",
+                    "Root directory {}: {e}",
+                    root.display()
+                ),
             )
         })?;
         let mut warnings = Vec::new();
@@ -197,7 +211,11 @@ impl Vfs {
                 Ok(img) => {
                     isos.insert(name, Arc::new(img));
                 }
-                Err(e) => warnings.push(format!("ISO {} nicht eingebunden: {e}", path.display())),
+                Err(e) => warnings.push(crate::trf!(
+                    "ISO {} nicht eingebunden: {e}",
+                    "ISO {} not mounted: {e}",
+                    path.display()
+                )),
             }
         }
         Ok((
@@ -336,7 +354,10 @@ impl Vfs {
         // Symlinks/Junctions dürfen nicht aus dem Root herausführen.
         let canon = cur.canonicalize()?;
         if !canon.starts_with(&self.root_canon) {
-            return Err(VfsError::Denied("Pfad verlässt das Root-Verzeichnis"));
+            return Err(VfsError::Denied(crate::tr!(
+                "Pfad verlässt das Root-Verzeichnis",
+                "path escapes the root directory"
+            )));
         }
         Ok(Some(canon))
     }
@@ -347,7 +368,10 @@ impl Vfs {
         if !name.eq_ignore_ascii_case(&menu.script) || isos.is_empty() {
             return None;
         }
-        tracing::info!(target: "core", "{name} fehlt im Root-Verzeichnis – Bootmenü für eingebundene ISOs erzeugt");
+        tracing::info!(target: "core", "{}", crate::trf!(
+            "{name} fehlt im Root-Verzeichnis – Bootmenü für eingebundene ISOs erzeugt",
+            "{name} missing in root directory – boot menu generated for mounted ISOs"
+        ));
         let script = bootmenu::render(client.server_ip, menu.http_port, isos);
         Some(Content::memory(script.into_bytes(), ContentKind::Template))
     }
@@ -365,12 +389,20 @@ impl Vfs {
         };
         let tpl_parts = sanitize(&rule.template.to_string_lossy())?;
         let Some(path) = self.find_real(&tpl_parts)? else {
-            tracing::warn!(target: "core", "Template {} für Regel '{}' fehlt", rule.template.display(), rule.pattern);
+            tracing::warn!(target: "core", "{}", crate::trf!(
+                "Template {} für Regel '{}' fehlt",
+                "Template {} for rule '{}' is missing",
+                rule.template.display(),
+                rule.pattern
+            ));
             return Err(VfsError::NotFound);
         };
         let meta = std::fs::metadata(&path)?;
         if !meta.is_file() || meta.len() > MAX_TEMPLATE_SIZE {
-            return Err(VfsError::Denied("Template ist keine Datei oder zu groß"));
+            return Err(VfsError::Denied(crate::tr!(
+                "Template ist keine Datei oder zu groß",
+                "template is not a file or too large"
+            )));
         }
         let raw = std::fs::read(&path)?;
         let vars = template::Vars {
@@ -379,12 +411,20 @@ impl Vfs {
             mac: client.mac.or_else(|| template::extract_mac(filename)),
             filename: filename.clone(),
         };
+        let mac = vars
+            .mac
+            .map(|m| m.to_string())
+            .unwrap_or_else(|| crate::tr!("unbekannt", "unknown").into());
         tracing::info!(
             target: "core",
-            "Template {} → {} gerendert (MAC {})",
-            rule.template.display(),
-            filename,
-            vars.mac.map(|m| m.to_string()).unwrap_or_else(|| "unbekannt".into())
+            "{}",
+            crate::trf!(
+                "Template {} → {} gerendert (MAC {})",
+                "Template {} → {} rendered (MAC {})",
+                rule.template.display(),
+                filename,
+                mac
+            )
         );
         Ok(Content::memory(
             template::render(&raw, &vars),
@@ -456,15 +496,26 @@ pub fn sanitize(request: &str) -> Result<Vec<String>, VfsError> {
     for seg in request.split(['/', '\\']) {
         match seg {
             "" | "." => continue,
-            ".." => return Err(VfsError::Denied("Path-Traversal ('..')")),
+            ".." => {
+                return Err(VfsError::Denied(crate::tr!(
+                    "Path-Traversal ('..')",
+                    "path traversal ('..')"
+                )));
+            }
             s => {
                 if s.chars().any(|c| c.is_control() || c == ':') {
-                    return Err(VfsError::Denied("unzulässiges Zeichen im Pfad"));
+                    return Err(VfsError::Denied(crate::tr!(
+                        "unzulässiges Zeichen im Pfad",
+                        "invalid character in path"
+                    )));
                 }
                 // Windows entfernt nachgestellte Punkte/Leerzeichen – "..." oder ". ." wäre sonst "..".
                 let trimmed = s.trim_end_matches(['.', ' ']);
                 if trimmed.is_empty() {
-                    return Err(VfsError::Denied("ungültiger Pfadbestandteil"));
+                    return Err(VfsError::Denied(crate::tr!(
+                        "ungültiger Pfadbestandteil",
+                        "invalid path component"
+                    )));
                 }
                 let stem = trimmed
                     .split('.')
@@ -473,7 +524,10 @@ pub fn sanitize(request: &str) -> Result<Vec<String>, VfsError> {
                     .trim_end()
                     .to_ascii_uppercase();
                 if RESERVED_NAMES.contains(&stem.as_str()) {
-                    return Err(VfsError::Denied("reservierter Gerätename"));
+                    return Err(VfsError::Denied(crate::tr!(
+                        "reservierter Gerätename",
+                        "reserved device name"
+                    )));
                 }
                 parts.push(s.to_string());
             }
@@ -492,8 +546,9 @@ pub fn resolve_upload(
     allow_overwrite: bool,
 ) -> Result<PathBuf, VfsError> {
     let parts = sanitize(request)?;
+    let no_name = || VfsError::Denied(crate::tr!("kein Dateiname", "no file name"));
     if parts.is_empty() {
-        return Err(VfsError::Denied("kein Dateiname"));
+        return Err(no_name());
     }
     std::fs::create_dir_all(upload_dir)?;
     let jail = upload_dir.canonicalize()?;
@@ -501,14 +556,20 @@ pub fn resolve_upload(
     for p in &parts {
         target.push(p);
     }
-    let parent = target.parent().ok_or(VfsError::Denied("kein Dateiname"))?;
+    let parent = target.parent().ok_or_else(no_name)?;
     std::fs::create_dir_all(parent)?;
     if !parent.canonicalize()?.starts_with(&jail) {
-        return Err(VfsError::Denied("Pfad verlässt das Upload-Verzeichnis"));
+        return Err(VfsError::Denied(crate::tr!(
+            "Pfad verlässt das Upload-Verzeichnis",
+            "path escapes the upload directory"
+        )));
     }
     match std::fs::symlink_metadata(&target) {
         Ok(meta) if meta.is_dir() || meta.file_type().is_symlink() => {
-            Err(VfsError::Denied("Ziel ist ein Verzeichnis oder Link"))
+            Err(VfsError::Denied(crate::tr!(
+                "Ziel ist ein Verzeichnis oder Link",
+                "target is a directory or link"
+            )))
         }
         Ok(_) if !allow_overwrite => Err(VfsError::AlreadyExists),
         _ => Ok(target),

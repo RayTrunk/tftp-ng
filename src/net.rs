@@ -77,7 +77,10 @@ impl std::str::FromStr for MacAddr {
             .filter(|c| !matches!(c, ':' | '-' | '.'))
             .collect();
         if hex.len() != 12 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(format!("ungültige MAC-Adresse: {s}"));
+            return Err(crate::trf!(
+                "ungültige MAC-Adresse: {s}",
+                "invalid MAC address: {s}"
+            ));
         }
         let mut out = [0u8; 6];
         for (i, byte) in out.iter_mut().enumerate() {
@@ -99,7 +102,10 @@ pub fn primary_ipv4() -> Option<NetInterface> {
 /// Alle IPv4-Interfaces: Nicht-Loopback zuerst, danach nach Adresse sortiert.
 pub fn list_ipv4_interfaces() -> Result<Vec<NetInterface>> {
     let mut list: Vec<NetInterface> = if_addrs::get_if_addrs()
-        .context("Netzwerk-Interfaces konnten nicht ermittelt werden")?
+        .context(crate::tr!(
+            "Netzwerk-Interfaces konnten nicht ermittelt werden",
+            "could not determine network interfaces"
+        ))?
         .into_iter()
         .filter_map(|iface| match iface.addr {
             if_addrs::IfAddr::V4(v4) => Some(NetInterface {

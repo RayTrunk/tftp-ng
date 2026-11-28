@@ -62,7 +62,10 @@ impl IsoImage {
                 break;
             }
             if &sector[1..6] != b"CD001" {
-                return Err(invalid("keine ISO9660-Signatur"));
+                return Err(invalid(crate::tr!(
+                    "keine ISO9660-Signatur",
+                    "no ISO9660 signature"
+                )));
             }
             match sector[0] {
                 1 => pvd_root = parse_record(&sector[156..190], NameMode::Iso).map(|(e, _)| e),
@@ -74,7 +77,12 @@ impl IsoImage {
             }
         }
 
-        let pvd_root = pvd_root.ok_or_else(|| invalid("kein Primary Volume Descriptor"))?;
+        let pvd_root = pvd_root.ok_or_else(|| {
+            invalid(crate::tr!(
+                "kein Primary Volume Descriptor",
+                "no primary volume descriptor"
+            ))
+        })?;
         let mut img = Self {
             path: path.to_path_buf(),
             root: IsoEntry {
@@ -120,11 +128,14 @@ impl IsoImage {
     /// Liest ein Verzeichnis; zweiter Wert: ob Rock-Ridge-Namen gefunden wurden.
     fn read_dir_raw(&self, dir: &IsoEntry) -> io::Result<(Vec<IsoEntry>, bool)> {
         if !dir.is_dir {
-            return Err(invalid("kein Verzeichnis"));
+            return Err(invalid(crate::tr!("kein Verzeichnis", "not a directory")));
         }
         let size = u32::try_from(dir.size).unwrap_or(u32::MAX);
         if size > MAX_DIR_SIZE {
-            return Err(invalid("Verzeichnis zu groß"));
+            return Err(invalid(crate::tr!(
+                "Verzeichnis zu groß",
+                "directory too large"
+            )));
         }
         let mut data = vec![0u8; size as usize];
         let mut f = File::open(&self.path)?;

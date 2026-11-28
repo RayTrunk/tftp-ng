@@ -71,24 +71,34 @@ pub fn render(server: IpAddr, http_port: u16, isos: &[(String, Option<LiveLayout
         .filter_map(|(name, layout)| layout.as_ref().map(|l| (name, l)))
         .collect();
 
-    let mut s = String::from(
+    let mut s = String::from(crate::tr!(
         "#!ipxe\n# Von tftp-NG automatisch erzeugt (keine eigene Datei im Root-Verzeichnis).\n",
-    );
+        "#!ipxe\n# Generated automatically by tftp-NG (no custom file in the root directory).\n"
+    ));
     for (name, layout) in isos {
         if layout.is_none() {
-            let _ = writeln!(s, "# {name}: kein unterstütztes Live-System erkannt");
+            s.push_str(&crate::trf!(
+                "# {name}: kein unterstütztes Live-System erkannt\n",
+                "# {name}: no supported live system detected\n"
+            ));
         }
     }
     let _ = writeln!(s, "set base http://{host}:{http_port}/iso\n");
     if bootable.is_empty() {
-        s.push_str("echo Keine bootbare Live-ISO eingebunden.\nshell\n");
+        s.push_str(crate::tr!(
+            "echo Keine bootbare Live-ISO eingebunden.\nshell\n",
+            "echo No bootable live ISO mounted.\nshell\n"
+        ));
         return s;
     }
     s.push_str(":menu\nmenu tftp-NG\n");
     for (i, (name, _)) in bootable.iter().enumerate() {
         let _ = writeln!(s, "item iso{i} {name}");
     }
-    s.push_str("item --gap\nitem shell iPXE-Shell\n");
+    s.push_str(crate::tr!(
+        "item --gap\nitem shell iPXE-Shell\n",
+        "item --gap\nitem shell iPXE shell\n"
+    ));
     s.push_str("choose --default iso0 --timeout 10000 target || goto shell\ngoto ${target}\n");
     for (i, (name, layout)) in bootable.iter().enumerate() {
         let LiveLayout::DebianLive {
@@ -105,9 +115,10 @@ pub fn render(server: IpAddr, http_port: u16, isos: &[(String, Option<LiveLayout
              boot || goto failed\n"
         );
     }
-    s.push_str(
+    s.push_str(crate::tr!(
         "\n:failed\necho Booten fehlgeschlagen.\nprompt Taste druecken fuer das Menue ...\ngoto menu\n",
-    );
+        "\n:failed\necho Boot failed.\nprompt Press any key for the menu ...\ngoto menu\n"
+    ));
     s.push_str("\n:shell\nshell\n");
     s
 }
