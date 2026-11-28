@@ -2,6 +2,7 @@
 name = "tftp-ng"
 version = "0.6.1"
 edition = "2024"
+authors = ["R. Trunk"]
 description = "tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server mit GUI und Headless-Modus"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/RayTrunk/tftp-ng"

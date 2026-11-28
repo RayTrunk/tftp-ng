@@ -28,8 +28,79 @@ pub struct Config {
     pub language: crate::i18n::Language,
     /// Profil, das ohne `--profile` geladen wird.
     pub active_profile: String,
+    /// Darstellung der GUI (im Headless-Betrieb ohne Wirkung).
+    pub ui: UiConfig,
     pub profiles: BTreeMap<String, Profile>,
 }
+
+/// Farbdesign der GUI. Die Farben der Quill-Designs stammen aus dem Editor Quillpad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemeId {
+    /// Das ursprüngliche dunkle tftp-NG-Design (Logo-Farben).
+    #[default]
+    TftpNg,
+    Light,
+    Dark,
+    SolarizedLight,
+    SolarizedDark,
+    Nord,
+    Monokai,
+    Sepia,
+    HighContrast,
+    Win98,
+}
+
+impl ThemeId {
+    pub const ALL: [Self; 10] = [
+        Self::TftpNg,
+        Self::Light,
+        Self::Dark,
+        Self::SolarizedLight,
+        Self::SolarizedDark,
+        Self::Nord,
+        Self::Monokai,
+        Self::Sepia,
+        Self::HighContrast,
+        Self::Win98,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TftpNg => "tftp-NG",
+            Self::Light => crate::tr!("Hell", "Light"),
+            Self::Dark => crate::tr!("Dunkel", "Dark"),
+            Self::SolarizedLight => crate::tr!("Solarized hell", "Solarized light"),
+            Self::SolarizedDark => crate::tr!("Solarized dunkel", "Solarized dark"),
+            Self::Nord => "Nord",
+            Self::Monokai => "Monokai",
+            Self::Sepia => "Sepia",
+            Self::HighContrast => crate::tr!("Hoher Kontrast", "High contrast"),
+            Self::Win98 => "Windows 98",
+        }
+    }
+}
+
+/// Einstellungen der Oberfläche.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiConfig {
+    pub theme: ThemeId,
+    /// Zoomfaktor der GUI (0.75 bis 2.0).
+    pub zoom: f32,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            theme: ThemeId::default(),
+            zoom: 1.0,
+        }
+    }
+}
+
+/// Erlaubter Bereich für [`UiConfig::zoom`].
+pub const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.75..=2.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -344,6 +415,7 @@ impl Default for Config {
         Self {
             language: crate::i18n::Language::Auto,
             active_profile: DEFAULT_PROFILE.to_string(),
+            ui: UiConfig::default(),
             profiles,
         }
     }
@@ -450,6 +522,17 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if !ZOOM_RANGE.contains(&self.ui.zoom) {
+            bail!(
+                "{}",
+                crate::trf!(
+                    "ui.zoom muss zwischen {} und {} liegen",
+                    "ui.zoom must be between {} and {}",
+                    ZOOM_RANGE.start(),
+                    ZOOM_RANGE.end()
+                )
+            );
+        }
         if self.profiles.is_empty() {
             bail!(
                 "{}",

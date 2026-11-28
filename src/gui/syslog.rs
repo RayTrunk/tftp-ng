@@ -17,9 +17,9 @@ fn class_index(c: SeverityClass) -> usize {
 
 fn severity_color(c: SeverityClass) -> egui::Color32 {
     match c {
-        SeverityClass::Error => theme::RED,
-        SeverityClass::Warning => theme::YELLOW,
-        SeverityClass::Info => theme::TEXT,
+        SeverityClass::Error => theme::p().red,
+        SeverityClass::Warning => theme::p().yellow,
+        SeverityClass::Info => theme::p().text,
     }
 }
 
@@ -61,7 +61,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             let color = if on {
                 severity_color(class)
             } else {
-                theme::DIM
+                theme::p().dim
             };
             if ui
                 .selectable_label(on, RichText::new(label).color(color))
@@ -122,7 +122,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             app.syslog.len()
         ))
         .small()
-        .color(theme::MUTED),
+        .color(theme::p().muted),
     );
     if app.syslog.is_empty() {
         hint(
@@ -159,7 +159,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                 crate::tr!("Meldung", "Message"),
             ] {
                 h.col(|ui| {
-                    ui.label(RichText::new(t).strong().color(theme::MUTED));
+                    ui.label(RichText::new(t).strong().color(theme::p().muted));
                 });
             }
         })
@@ -169,7 +169,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                 let p = &m.parsed;
                 let color = severity_color(p.severity.class());
                 row.col(|ui| {
-                    ui.label(mono(fmt_time(m.received)).color(theme::MUTED))
+                    ui.label(mono(fmt_time(m.received)).color(theme::p().muted))
                         .on_hover_text(p.timestamp.as_deref().unwrap_or(crate::tr!(
                             "kein Absender-Zeitstempel",
                             "no sender timestamp"
@@ -179,7 +179,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                     ui.label(mono(m.source.to_string()));
                 });
                 row.col(|ui| {
-                    ui.label(mono(facility_name(p.facility)).color(theme::MUTED));
+                    ui.label(mono(facility_name(p.facility)).color(theme::p().muted));
                 });
                 row.col(|ui| {
                     ui.label(mono(p.severity.label()).color(color));
@@ -188,7 +188,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                     ui.label(mono(p.hostname.as_deref().unwrap_or("–")));
                 });
                 row.col(|ui| {
-                    ui.label(mono(p.app.as_deref().unwrap_or("–")).color(theme::VIOLET));
+                    ui.label(mono(p.app.as_deref().unwrap_or("–")).color(theme::p().violet));
                 });
                 row.col(|ui| {
                     ui.add(egui::Label::new(mono(&p.message).color(color)).truncate())

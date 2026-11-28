@@ -6,6 +6,7 @@ mod dashboard;
 mod dhcp;
 mod diag;
 mod services;
+mod settings;
 mod syslog;
 mod theme;
 mod widgets;
@@ -51,15 +52,17 @@ enum Tab {
     Dhcp,
     Syslog,
     Diag,
+    Settings,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [
+    const ALL: [Tab; 6] = [
         Tab::Dashboard,
         Tab::Services,
         Tab::Dhcp,
         Tab::Syslog,
         Tab::Diag,
+        Tab::Settings,
     ];
 
     fn label(self) -> &'static str {
@@ -69,6 +72,7 @@ impl Tab {
             Tab::Dhcp => "DHCP / PXE",
             Tab::Syslog => "Syslog",
             Tab::Diag => crate::tr!("Diagnose & Sicherheit", "Diagnostics & Security"),
+            Tab::Settings => crate::tr!("Einstellungen", "Settings"),
         }
     }
 }
@@ -156,7 +160,7 @@ pub fn run(init: GuiInit) -> anyhow::Result<()> {
 impl GuiApp {
     fn new(cc: &eframe::CreationContext<'_>, init: GuiInit) -> Self {
         tracing::debug!(target: "core", "{}", crate::trf!("Fenster/GL bereit nach {} ms", "Window/GL ready after {} ms", init.started.elapsed().as_millis()));
-        theme::apply(&cc.egui_ctx);
+        theme::apply(&cc.egui_ctx, init.config.ui.theme, init.config.ui.zoom);
         let saved = init.config.clone();
         #[allow(unused_mut)]
         let mut app = Self {
@@ -212,6 +216,7 @@ impl GuiApp {
                 "dhcp" => self.tab = Tab::Dhcp,
                 "syslog" => self.tab = Tab::Syslog,
                 "diag" => self.tab = Tab::Diag,
+                "settings" => self.tab = Tab::Settings,
                 _ => {}
             }
         }
@@ -390,27 +395,27 @@ impl GuiApp {
                             .monospace()
                             .strong()
                             .size(24.0)
-                            .color(theme::WHITE),
+                            .color(theme::p().strong),
                     );
                     ui.label(
                         RichText::new("-")
                             .monospace()
                             .strong()
                             .size(24.0)
-                            .color(theme::DIM),
+                            .color(theme::p().dim),
                     );
                     ui.label(
                         RichText::new("NG")
                             .monospace()
                             .strong()
                             .size(24.0)
-                            .color(theme::GREEN_DARK),
+                            .color(theme::p().green),
                     );
                 });
                 ui.label(
                     RichText::new("TFTP • PXE • HTTP • SYSLOG")
                         .small()
-                        .color(theme::MUTED),
+                        .color(theme::p().muted),
                 );
             });
             ui.add_space(16.0);
@@ -421,25 +426,30 @@ impl GuiApp {
                 let (label, fill) = if running {
                     (
                         crate::tr!("Dienste stoppen", "Stop services"),
-                        theme::RED_DARK,
+                        theme::p().red_fill,
                     )
                 } else {
                     (
                         crate::tr!("Dienste starten", "Start services"),
-                        theme::GREEN_DARK,
+                        theme::p().green_fill,
                     )
                 };
-                let btn = Button::new(RichText::new(label).strong().size(15.0).color(theme::WHITE))
-                    .fill(fill)
-                    .min_size(vec2(170.0, 34.0));
+                let btn = Button::new(
+                    RichText::new(label)
+                        .strong()
+                        .size(15.0)
+                        .color(theme::on(fill)),
+                )
+                .fill(fill)
+                .min_size(vec2(170.0, 34.0));
                 if ui.add(btn).clicked() {
                     if running { self.stop() } else { self.start() }
                 }
                 if let Some(rem) = self.sup.remaining() {
                     let color = if rem < Duration::from_secs(120) {
-                        theme::YELLOW
+                        theme::p().yellow
                     } else {
-                        theme::MUTED
+                        theme::p().muted
                     };
                     ui.label(
                         RichText::new(crate::trf!(
@@ -587,22 +597,6 @@ impl GuiApp {
                     self.sup.set_auto_shutdown(minutes);
                 }
             }
-            ui.separator();
-
-            ui.label(crate::tr!("Sprache", "Language"));
-            let mut language = self.config.language;
-            egui::ComboBox::from_id_salt("language")
-                .width(150.0)
-                .selected_text(language.label())
-                .show_ui(ui, |ui| {
-                    for l in crate::i18n::Language::ALL {
-                        ui.selectable_value(&mut language, l, l.label());
-                    }
-                });
-            if language != self.config.language {
-                self.config.language = language;
-                crate::i18n::set(language);
-            }
         });
     }
 
@@ -658,7 +652,7 @@ impl GuiApp {
                     .add_enabled(
                         can_delete,
                         Button::new(
-                            RichText::new(crate::tr!("Löschen", "Delete")).color(theme::RED),
+                            RichText::new(crate::tr!("Löschen", "Delete")).color(theme::p().red),
                         ),
                     )
                     .clicked()
@@ -705,27 +699,29 @@ impl GuiApp {
             let (filled, color, tip) = match &status {
                 ServiceStatus::Running(addr) => (
                     true,
-                    theme::GREEN,
+                    theme::p().green,
                     crate::trf!("läuft: {addr}", "running: {addr}"),
                 ),
-                ServiceStatus::Failed(e) => {
-                    (true, theme::RED, crate::trf!("Fehler: {e}", "Error: {e}"))
-                }
+                ServiceStatus::Failed(e) => (
+                    true,
+                    theme::p().red,
+                    crate::trf!("Fehler: {e}", "Error: {e}"),
+                ),
                 ServiceStatus::Stopped if on => (
                     false,
-                    theme::MUTED,
+                    theme::p().muted,
                     crate::tr!("aktiviert, gestoppt", "enabled, stopped").to_string(),
                 ),
                 ServiceStatus::Stopped => (
                     false,
-                    theme::DIM,
+                    theme::p().dim,
                     crate::tr!("im Profil deaktiviert", "disabled in profile").to_string(),
                 ),
             };
             let text_color = if on || matches!(status, ServiceStatus::Running(_)) {
-                theme::TEXT
+                theme::p().text
             } else {
-                theme::DIM
+                theme::p().dim
             };
             widgets::dot(ui, color, filled).on_hover_text(&tip);
             ui.label(RichText::new(kind.label()).monospace().color(text_color))
@@ -740,20 +736,25 @@ impl GuiApp {
             ui.label(
                 RichText::new(format!("v{}", crate::VERSION))
                     .small()
-                    .color(theme::DIM),
+                    .color(theme::p().dim),
             );
             let file = self
                 .config_path
                 .file_name()
                 .map(|f| f.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            ui.label(RichText::new(file).small().monospace().color(theme::DIM))
-                .on_hover_text(self.config_path.display().to_string());
+            ui.label(
+                RichText::new(file)
+                    .small()
+                    .monospace()
+                    .color(theme::p().dim),
+            )
+            .on_hover_text(self.config_path.display().to_string());
             if self.is_dirty() {
                 ui.label(
                     RichText::new(crate::tr!("ungespeicherte Änderungen", "unsaved changes"))
                         .small()
-                        .color(theme::YELLOW),
+                        .color(theme::p().yellow),
                 );
             }
             if let Some((name, p)) = &self.running_profile
@@ -766,18 +767,18 @@ impl GuiApp {
                         "running with profile '{name}' – changes apply after restart"
                     ))
                     .small()
-                    .color(theme::YELLOW),
+                    .color(theme::p().yellow),
                 );
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 if let Some(s) = &self.status {
                     let faded = !s.error && s.at.elapsed() > Duration::from_secs(20);
                     let color = if s.error {
-                        theme::RED
+                        theme::p().red
                     } else if faded {
-                        theme::MUTED
+                        theme::p().muted
                     } else {
-                        theme::GREEN
+                        theme::p().green
                     };
                     ui.add(egui::Label::new(RichText::new(&s.text).color(color)).truncate())
                         .on_hover_text(&s.text);
@@ -797,21 +798,21 @@ impl eframe::App for GuiApp {
         egui::Panel::top("top")
             .frame(
                 egui::Frame::new()
-                    .fill(theme::BG_BAR)
+                    .fill(theme::p().bg_bar)
                     .inner_margin(egui::Margin::symmetric(12, 8)),
             )
             .show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("status")
             .frame(
                 egui::Frame::new()
-                    .fill(theme::BG_BAR)
+                    .fill(theme::p().bg_bar)
                     .inner_margin(egui::Margin::symmetric(12, 4)),
             )
             .show(ui, |ui| self.status_bar(ui));
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(theme::BG)
+                    .fill(theme::p().bg)
                     .inner_margin(egui::Margin::symmetric(12, 8)),
             )
             .show(ui, |ui| {
@@ -819,12 +820,16 @@ impl eframe::App for GuiApp {
                     for tab in Tab::ALL {
                         let selected = self.tab == tab;
                         let text = RichText::new(tab.label()).size(14.0).color(if selected {
-                            theme::WHITE
+                            theme::p().strong
                         } else {
-                            theme::MUTED
+                            theme::p().muted
                         });
                         let btn = Button::new(text)
-                            .fill(if selected { theme::SURFACE } else { theme::BG })
+                            .fill(if selected {
+                                theme::p().surface
+                            } else {
+                                theme::p().bg
+                            })
                             .min_size(vec2(0.0, 28.0));
                         if ui.add(btn).clicked() {
                             self.tab = tab;
@@ -838,6 +843,7 @@ impl eframe::App for GuiApp {
                     Tab::Dhcp => dhcp::show(self, ui),
                     Tab::Syslog => syslog::show(self, ui),
                     Tab::Diag => diag::show(self, ui),
+                    Tab::Settings => settings::show(self, ui),
                 }
             });
 

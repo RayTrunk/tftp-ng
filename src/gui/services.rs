@@ -56,7 +56,7 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                                 "Uploads only into the upload jail"
                             ))
                             .small()
-                            .color(theme::YELLOW),
+                            .color(theme::p().yellow),
                         );
                     } else {
                         ui.label(
@@ -65,7 +65,7 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                                 "Read-only (safe default)"
                             ))
                             .small()
-                            .color(theme::GREEN),
+                            .color(theme::p().green),
                         );
                     }
                 });
@@ -118,7 +118,7 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
             egui::Label::new(
                 RichText::new(format!("Jail: {jail}"))
                     .small()
-                    .color(theme::MUTED),
+                    .color(theme::p().muted),
             )
             .truncate(),
         )
@@ -196,8 +196,8 @@ fn iso_section(app: &mut GuiApp, ui: &mut Ui) {
                         .file_stem()
                         .map(|s| s.to_string_lossy().to_lowercase())
                         .unwrap_or_default();
-                    ui.label(mono(format!("/iso/{name}/")).color(theme::ACCENT));
-                    ui.label(mono(iso.display().to_string()).color(theme::MUTED));
+                    ui.label(mono(format!("/iso/{name}/")).color(theme::p().accent));
+                    ui.label(mono(iso.display().to_string()).color(theme::p().muted));
                 });
             }
             if let Some(i) = remove {
@@ -271,7 +271,7 @@ fn template_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.add_sized(
                     [140.0, 18.0],
                     egui::Label::new(
-                        RichText::new(crate::tr!("Muster", "Pattern")).color(theme::MUTED),
+                        RichText::new(crate::tr!("Muster", "Pattern")).color(theme::p().muted),
                     ),
                 );
                 ui.label(
@@ -279,7 +279,7 @@ fn template_section(app: &mut GuiApp, ui: &mut Ui) {
                         "Template-Datei (relativ zum Root)",
                         "Template file (relative to root)"
                     ))
-                    .color(theme::MUTED),
+                    .color(theme::p().muted),
                 );
             });
             {
@@ -347,7 +347,7 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
             RichText::new("Transfers")
                 .strong()
                 .size(14.5)
-                .color(theme::ACCENT),
+                .color(theme::p().accent),
         );
         ui.label(
             RichText::new(crate::trf!(
@@ -356,7 +356,7 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                 list.len(),
                 list.iter().filter(|t| t.result.is_none()).count()
             ))
-            .color(theme::MUTED),
+            .color(theme::p().muted),
         );
         if ui
             .small_button(crate::tr!("Abgeschlossene entfernen", "Remove finished"))
@@ -396,7 +396,7 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                 "Status",
             ] {
                 h.col(|ui| {
-                    ui.label(RichText::new(t).strong().color(theme::MUTED));
+                    ui.label(RichText::new(t).strong().color(theme::p().muted));
                 });
             }
         })
@@ -404,7 +404,7 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
             body.rows(22.0, list.len(), |mut row| {
                 let t = &list[row.index()];
                 row.col(|ui| {
-                    ui.label(mono(fmt_time(t.started_at)).color(theme::MUTED));
+                    ui.label(mono(fmt_time(t.started_at)).color(theme::p().muted));
                 });
                 row.col(|ui| {
                     ui.label(mono(t.service.label()).color(theme::service_color(t.service)));
@@ -440,7 +440,7 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                         );
                     }
                     None => {
-                        ui.label(mono("–").color(theme::DIM));
+                        ui.label(mono("–").color(theme::p().dim));
                     }
                 });
                 row.col(|ui| {
@@ -452,7 +452,7 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                 row.col(|ui| match &t.result {
                     None => {
                         ui.label(
-                            RichText::new(crate::tr!("läuft", "running")).color(theme::ACCENT),
+                            RichText::new(crate::tr!("läuft", "running")).color(theme::p().accent),
                         );
                     }
                     Some(Ok(())) => {
@@ -462,11 +462,11 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                                 "done ({:.1} s)",
                                 t.elapsed.as_secs_f64()
                             ))
-                            .color(theme::GREEN),
+                            .color(theme::p().green),
                         );
                     }
                     Some(Err(e)) => {
-                        ui.label(RichText::new(e).color(theme::RED))
+                        ui.label(RichText::new(e).color(theme::p().red))
                             .on_hover_text(e);
                     }
                 });

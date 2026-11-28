@@ -2,6 +2,8 @@
 
 *[English](README.md) · Deutsch*
 
+© 2026 R. Trunk · wahlweise unter MIT- oder Apache-2.0-Lizenz
+
 Portabler Nachfolger für `tftpd64`: eine einzelne Executable für Windows und Linux,
 mit GUI für Ad-hoc-Einsätze und Headless-Modus für Automatisierung.
 
@@ -54,7 +56,13 @@ tftp-ng --lang en                         # Sprache für diese Sitzung: auto, de
 
 **Sprache:** Oberfläche, Meldungen, Logs und CLI-Hilfe gibt es auf Deutsch und Englisch. Standard ist
 `language = "auto"` in `tftp-ng.toml`: Deutsch, wenn das System Deutsch spricht, sonst Englisch.
-Umschalten geht auch in der GUI (Kopfzeile, „Sprache“) oder mit `--lang`.
+Umschalten geht auch in der GUI (Tab „Einstellungen“) oder mit `--lang`.
+
+**Tab „Einstellungen“:** Design, Zoom (75–200 %) und Sprache, der Pfad der Konfigurationsdatei sowie
+„Über“ mit Autor, Lizenz und Links zu den Lizenztexten. Neben dem ursprünglichen dunklen Design
+„tftp-NG“ gibt es die Designs aus Quillpad: Hell, Dunkel, Solarized hell/dunkel, Nord, Monokai, Sepia,
+Hoher Kontrast und Windows 98 (nur Farben, ohne 3D-Kanten). Ein Test prüft, dass Text in jedem Design
+lesbar bleibt (WCAG-Kontrast).
 
 Beim ersten Start entsteht `tftp-ng.toml` neben der Executable mit den Profilen
 `default`, `pxe-install`, `voip-provisioning` und `router-recovery`. Relative Pfade in der
@@ -70,6 +78,11 @@ Der Auszug zeigt das Profil `pxe-install` mit TFTP, HTTP, ProxyDHCP und Bootdate
 ```toml
 language = "auto"                 # auto, de oder en
 active_profile = "pxe-install"
+
+[ui]
+theme = "tftp-ng"                 # tftp-ng, light, dark, solarized-light, solarized-dark, nord,
+                                  # monokai, sepia, high-contrast, win98
+zoom = 1.0
 
 [profiles.pxe-install]
 interface = "192.168.10.1"        # 0.0.0.0 = alle Interfaces
@@ -136,6 +149,12 @@ cargo clippy --all-targets -- -D warnings
 Die Dienste liegen in `src/servers/{tftp,http,syslog,dhcp}`, Pfadschutz, ISO und Templates in `src/vfs`,
 Start/Stopp und Auto-Shutdown in `src/supervisor.rs`, der Selbsttest in `src/diag.rs` und die GUI (egui) in `src/gui`.
 
-## Lizenz
+## Autor und Lizenz
 
-tftp-NG steht wahlweise unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE).
+© 2026 R. Trunk. tftp-NG steht wahlweise unter der [MIT-Lizenz](LICENSE-MIT) oder der
+[Apache License 2.0](LICENSE-APACHE). Die Software wird ohne jede Gewährleistung bereitgestellt.
+`tftp-ng --version` und der Tab „Einstellungen“ zeigen dieselben Angaben.
+
+Enthaltene Daten: Die Herstellerliste stammt aus der IEEE-Registrierung (MA-L), die Farbdesigns außer
+„tftp-NG“ aus Quillpad (R. Trunk). Die verwendeten Bibliotheken (egui, tokio, axum, clap u. a.) stehen
+unter MIT- bzw. Apache-2.0-Lizenz; deren Lizenzen gelten für ihren Code.

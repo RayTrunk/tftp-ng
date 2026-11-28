@@ -89,7 +89,7 @@ fn run() -> Result<ExitCode> {
         profile.resolved_log_file(loaded.base_dir()).as_deref(),
         cli.verbose,
     )?;
-    info!(target: "core", "{DISPLAY_NAME} {VERSION}");
+    info!(target: "core", "{DISPLAY_NAME} {VERSION} – {} – {}", tftp_ng::COPYRIGHT, tftp_ng::LICENSE);
     if loaded.created {
         info!(target: "core", "{}", tftp_ng::trf!(
             "Standardkonfiguration angelegt: {}",

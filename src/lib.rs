@@ -23,3 +23,10 @@ pub mod vfs;
 /// Anzeigename in UI und Logs.
 pub const DISPLAY_NAME: &str = "tftp-NG";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Autor (aus `Cargo.toml`).
+pub const AUTHOR: &str = env!("CARGO_PKG_AUTHORS");
+/// Urheberrechtsvermerk für GUI, CLI und Logs.
+pub const COPYRIGHT: &str = concat!("© 2026 ", env!("CARGO_PKG_AUTHORS"));
+/// SPDX-Lizenzausdruck: wahlweise MIT oder Apache-2.0.
+pub const LICENSE: &str = env!("CARGO_PKG_LICENSE");
+pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");

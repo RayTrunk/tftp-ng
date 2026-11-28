@@ -13,6 +13,14 @@ use crate::i18n::{self, Lang, Language};
 #[command(
     name = "tftp-ng",
     version,
+    author,
+    long_version = concat!(
+        env!("CARGO_PKG_VERSION"),
+        "\n© 2026 ",
+        env!("CARGO_PKG_AUTHORS"),
+        "\nMIT OR Apache-2.0 – ",
+        env!("CARGO_PKG_REPOSITORY")
+    ),
     about = "tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server",
     long_about = "tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server.\n\n\
                   Ohne Argumente startet die grafische Oberfläche. Mit --headless laufen \

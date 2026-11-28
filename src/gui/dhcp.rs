@@ -28,7 +28,7 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
     if app.dhcp_fallback {
         ui.label(
             RichText::new(crate::tr!("Läuft gerade als ProxyDHCP: Beim Start hat ein fremder DHCP-Server geantwortet, deshalb vergibt tftp-NG keine Adressen.", "Currently running as ProxyDHCP: a foreign DHCP server answered at startup, so tftp-NG does not hand out addresses."))
-                .color(theme::YELLOW),
+                .color(theme::p().yellow),
         );
         ui.add_space(4.0);
     }
@@ -61,7 +61,7 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
             DhcpMode::Full => {
                 ui.label(
                     RichText::new(crate::tr!("Achtung: Vergibt selbst IP-Adressen – nur in isolierten Netzen ohne anderen DHCP-Server verwenden!", "Caution: hands out IP addresses itself – use only on isolated networks without another DHCP server!"))
-                        .color(theme::YELLOW),
+                        .color(theme::p().yellow),
                 );
                 ui.checkbox(
                     &mut d.rogue_guard,
@@ -91,7 +91,7 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                                 "to {}",
                                 std::net::Ipv4Addr::from(end)
                             ))
-                            .color(theme::MUTED),
+                            .color(theme::p().muted),
                         );
                     });
                 });
@@ -213,10 +213,11 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
             RichText::new(crate::tr!("Leases & PXE-Clients", "Leases & PXE clients"))
                 .strong()
                 .size(14.5)
-                .color(theme::ACCENT),
+                .color(theme::p().accent),
         );
         ui.label(
-            RichText::new(crate::trf!("{} Clients", "{} clients", list.len())).color(theme::MUTED),
+            RichText::new(crate::trf!("{} Clients", "{} clients", list.len()))
+                .color(theme::p().muted),
         );
         if ui
             .small_button(crate::tr!("Liste leeren", "Clear list"))
@@ -262,7 +263,7 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
                 crate::tr!("Lease bis", "Lease until"),
             ] {
                 h.col(|ui| {
-                    ui.label(RichText::new(t).strong().color(theme::MUTED));
+                    ui.label(RichText::new(t).strong().color(theme::p().muted));
                 });
             }
         })
@@ -293,19 +294,19 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
                 });
                 row.col(|ui| {
                     ui.label(if c.ipxe {
-                        RichText::new(crate::tr!("ja", "yes")).color(theme::GREEN)
+                        RichText::new(crate::tr!("ja", "yes")).color(theme::p().green)
                     } else {
-                        RichText::new("–").color(theme::DIM)
+                        RichText::new("–").color(theme::p().dim)
                     });
                 });
                 row.col(|ui| {
-                    ui.label(mono(c.bootfile.as_deref().unwrap_or("–")).color(theme::ACCENT));
+                    ui.label(mono(c.bootfile.as_deref().unwrap_or("–")).color(theme::p().accent));
                 });
                 row.col(|ui| {
                     ui.label(mono(&c.last_message));
                 });
                 row.col(|ui| {
-                    ui.label(mono(fmt_time(c.last_seen)).color(theme::MUTED));
+                    ui.label(mono(fmt_time(c.last_seen)).color(theme::p().muted));
                 });
                 row.col(|ui| {
                     ui.label(
@@ -314,7 +315,7 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
                                 .map(fmt_datetime)
                                 .unwrap_or_else(|| "–".into()),
                         )
-                        .color(theme::MUTED),
+                        .color(theme::p().muted),
                     );
                 });
             });

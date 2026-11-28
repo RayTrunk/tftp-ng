@@ -2,6 +2,8 @@
 
 *English · [Deutsch](README.de.md)*
 
+© 2026 R. Trunk · licensed under MIT or Apache-2.0, at your option
+
 A portable successor to `tftpd64`: a single executable for Windows and Linux,
 with a GUI for ad-hoc jobs and a headless mode for automation.
 
@@ -53,7 +55,13 @@ tftp-ng --lang de                         # language for this session: auto, de 
 
 **Language:** UI, messages, logs and CLI help are available in English and German. The default is
 `language = "auto"` in `tftp-ng.toml`: German if the system uses German, otherwise English.
-You can also switch in the GUI (header, "Language") or with `--lang`.
+You can also switch in the GUI ("Settings" tab) or with `--lang`.
+
+**Settings tab:** theme, zoom (75–200 %) and language, the path of the configuration file, and
+"About" with author, license and links to the license texts. Besides the original dark "tftp-NG" look
+there are the themes of Quillpad: Light, Dark, Solarized light/dark, Nord, Monokai, Sepia, High contrast
+and Windows 98 (colors only, without 3D edges). A test checks that every theme keeps text readable
+(WCAG contrast).
 
 On first start `tftp-ng.toml` is created next to the executable with the profiles
 `default`, `pxe-install`, `voip-provisioning` and `router-recovery`. Relative paths in the
@@ -69,6 +77,11 @@ The excerpt shows the `pxe-install` profile with TFTP, HTTP, ProxyDHCP and boot 
 ```toml
 language = "auto"                 # auto, de or en
 active_profile = "pxe-install"
+
+[ui]
+theme = "tftp-ng"                 # tftp-ng, light, dark, solarized-light, solarized-dark, nord,
+                                  # monokai, sepia, high-contrast, win98
+zoom = 1.0
 
 [profiles.pxe-install]
 interface = "192.168.10.1"        # 0.0.0.0 = all interfaces
@@ -136,6 +149,12 @@ The services live in `src/servers/{tftp,http,syslog,dhcp}`, path protection, ISO
 start/stop and auto-shutdown in `src/supervisor.rs`, the self-test in `src/diag.rs`, the GUI (egui) in `src/gui`
 and the translations (`tr!`/`trf!`, German and English side by side) in `src/i18n.rs`.
 
-## License
+## Author and license
 
-tftp-NG is licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+© 2026 R. Trunk. tftp-NG is licensed under either the [MIT license](LICENSE-MIT) or the
+[Apache License 2.0](LICENSE-APACHE), at your option. The software is provided as is, without warranty
+of any kind. `tftp-ng --version` and the "Settings" tab show the same information.
+
+Included data: the vendor list comes from the IEEE registry (MA-L); the themes other than "tftp-NG"
+come from Quillpad (R. Trunk). The libraries used (egui, tokio, axum, clap and others) are MIT or
+Apache-2.0 licensed; their licenses apply to their code.

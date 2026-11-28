@@ -13,7 +13,8 @@ fn main() {
                 "FileDescription",
                 "tftp-NG – TFTP/HTTP/Syslog/DHCP-PXE-Server",
             )
-            .set("LegalCopyright", "MIT OR Apache-2.0");
+            .set("CompanyName", "R. Trunk")
+            .set("LegalCopyright", "© 2026 R. Trunk – MIT OR Apache-2.0");
         // Ohne Resource-Compiler (rc.exe / llvm-rc) trotzdem bauen – nur ohne Icon.
         if let Err(e) = res.compile() {
             println!("cargo:warning=Exe-Icon nicht eingebettet: {e}");

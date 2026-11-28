@@ -42,7 +42,7 @@ pub fn parsed_field<T>(
         .desired_width(width)
         .font(TextStyle::Monospace);
     if !valid {
-        edit = edit.text_color(theme::RED);
+        edit = edit.text_color(theme::p().red);
     }
     let resp = ui.add(edit);
     let mut changed = false;
@@ -154,8 +154,8 @@ pub fn text_field(ui: &mut Ui, v: &mut String, width: f32) -> bool {
 /// Gerahmter Abschnitt mit Überschrift.
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
-        .fill(theme::BG_BAR)
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .fill(theme::p().bg_bar)
+        .stroke(egui::Stroke::new(1.0, theme::p().border))
         .corner_radius(6)
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
@@ -164,7 +164,7 @@ pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R
                 RichText::new(title)
                     .strong()
                     .size(14.5)
-                    .color(theme::ACCENT),
+                    .color(theme::p().accent),
             );
             ui.add_space(2.0);
             add(ui)
@@ -173,7 +173,7 @@ pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R
 }
 
 pub fn hint(ui: &mut Ui, text: impl Into<String>) {
-    ui.label(RichText::new(text).small().color(theme::MUTED));
+    ui.label(RichText::new(text).small().color(theme::p().muted));
 }
 
 pub fn mono(text: impl Into<String>) -> RichText {

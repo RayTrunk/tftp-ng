@@ -11,10 +11,10 @@ use crate::diag::{self, Level};
 
 fn level_color(l: Level) -> egui::Color32 {
     match l {
-        Level::Ok => theme::GREEN,
-        Level::Info => theme::ACCENT,
-        Level::Warn => theme::YELLOW,
-        Level::Error => theme::RED,
+        Level::Ok => theme::p().green,
+        Level::Info => theme::p().accent,
+        Level::Warn => theme::p().yellow,
+        Level::Error => theme::p().red,
     }
 }
 
@@ -65,7 +65,7 @@ fn self_check(app: &mut GuiApp, ui: &mut Ui) {
             if running {
                 ui.spinner();
                 let secs = app.diag_started.map(|s| s.elapsed().as_secs()).unwrap_or(0);
-                ui.label(RichText::new(crate::trf!("läuft … {secs} s", "running … {secs} s")).color(theme::MUTED));
+                ui.label(RichText::new(crate::trf!("läuft … {secs} s", "running … {secs} s")).color(theme::p().muted));
             }
         });
             ui.add_space(6.0);
@@ -91,7 +91,7 @@ fn self_check(app: &mut GuiApp, ui: &mut Ui) {
                                             RichText::new(&c.detail)
                                                 .monospace()
                                                 .small()
-                                                .color(theme::MUTED),
+                                                .color(theme::p().muted),
                                         )
                                         .selectable(true),
                                     );
@@ -162,7 +162,7 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
                                 "Keine Einschränkung aktiv",
                                 "No restriction active"
                             ))
-                            .color(theme::YELLOW),
+                            .color(theme::p().yellow),
                         );
                     } else {
                         ui.label(
@@ -171,7 +171,7 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
                                 "{} entries – only these clients are served",
                                 list.len()
                             ))
-                            .color(theme::GREEN),
+                            .color(theme::p().green),
                         );
                     }
                 }
@@ -181,7 +181,7 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
                             "{e} – Änderung nicht übernommen",
                             "{e} – change not applied"
                         ))
-                        .color(theme::RED),
+                        .color(theme::p().red),
                     );
                 }
             }
@@ -197,7 +197,15 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
         |ui| {
             let row = |ui: &mut Ui, ok: bool, text: String| {
                 ui.horizontal(|ui| {
-                    widgets::dot(ui, if ok { theme::GREEN } else { theme::YELLOW }, true);
+                    widgets::dot(
+                        ui,
+                        if ok {
+                            theme::p().green
+                        } else {
+                            theme::p().yellow
+                        },
+                        true,
+                    );
                     ui.label(text);
                 });
             };

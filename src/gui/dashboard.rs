@@ -18,12 +18,18 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             let color = if on {
                 theme::service_color(kind)
             } else {
-                theme::DIM
+                theme::p().dim
             };
-            if ui
-                .selectable_label(on, RichText::new(kind.label()).monospace().color(color))
-                .clicked()
-            {
+            // Eigene Füllung statt Auswahlfarbe: die Dienstfarben sind gegen die Fläche geprüft.
+            let (fill, stroke) = if on {
+                (theme::p().bg, egui::Stroke::new(1.5, color))
+            } else {
+                (theme::p().bg, egui::Stroke::new(1.0, theme::p().border))
+            };
+            let chip = egui::Button::new(RichText::new(kind.label()).monospace().color(color))
+                .fill(fill)
+                .stroke(stroke);
+            if ui.add(chip).clicked() {
                 if on {
                     app.log_hidden.insert(kind);
                 } else {
@@ -51,7 +57,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
     // Kennzahlen
     ui.horizontal(|ui| {
         let stat = |ui: &mut Ui, label: &str, value: String| {
-            ui.label(RichText::new(label).color(theme::MUTED));
+            ui.label(RichText::new(label).color(theme::p().muted));
             ui.label(RichText::new(value).monospace().strong());
             ui.add_space(14.0);
         };
@@ -115,7 +121,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
     let font = FontId::monospace(12.5);
     let row_h = ui.fonts_mut(|f| f.row_height(&font));
     egui::Frame::new()
-        .fill(theme::BG_DEEP)
+        .fill(theme::p().bg_deep)
         .corner_radius(4)
         .inner_margin(egui::Margin::same(6))
         .show(ui, |ui| {
@@ -133,7 +139,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                             color,
                             ..Default::default()
                         };
-                        job.append(&fmt_time(e.time), 0.0, fmt(theme::DIM));
+                        job.append(&fmt_time(e.time), 0.0, fmt(theme::p().dim));
                         job.append(
                             &format!(" {:<5} ", e.level),
                             0.0,
