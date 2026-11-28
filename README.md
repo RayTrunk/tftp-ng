@@ -1,65 +1,79 @@
 # tftp-NG
 
-Portabler Nachfolger für `tftpd64`: eine einzelne Executable für Windows und Linux,
-mit GUI für Ad-hoc-Einsätze und Headless-Modus für Automatisierung.
+*English · [Deutsch](README.de.md)*
 
-Die Executable enthält TFTP-, HTTP-, Syslog- und DHCP/ProxyDHCP-Server; dazu kommen Templates,
-ISO-Mount, Diagnose und Leitplanken:
+A portable successor to `tftpd64`: a single executable for Windows and Linux,
+with a GUI for ad-hoc jobs and a headless mode for automation.
 
-| Bereich | Funktionen |
+The executable contains TFTP, HTTP, Syslog and DHCP/ProxyDHCP servers, plus templates,
+ISO mounting, diagnostics and safeguards:
+
+| Area | Features |
 |---|---|
-| **TFTP** | RFC 1350, Option-Negotiation RFC 2347/2348/2349 (`blksize`, `tsize`, `timeout`), RFC 7440 `windowsize`, Read-Only als Standard, Upload-Jail, Path-Traversal-Schutz, netascii |
-| **HTTP** | GET/HEAD mit `Range`, Verzeichnislisten, UEFI-HTTP-Boot, optionaler PUT/POST-Upload ins Jail |
-| **Templates** | Fehlende Gerätedateien (`SEP<MAC>.cnf.xml`, `<MAC>.cfg` …) aus Vorlagen mit Platzhaltern rendern |
-| **ISO-Mount** | `.iso`-Images ohne Entpacken unter `/iso/<name>/` per TFTP und HTTP ausliefern; für Debian-Live-ISOs erzeugt tftp-NG ein iPXE-Bootmenü, solange kein eigenes `boot.ipxe` vorliegt |
-| **Syslog** | RFC 3164 & 5424, Filter nach Severity/Quelle/Volltext, Export, Mitschnitt in Datei |
-| **DHCP / ProxyDHCP** | Pool, Option 66/67, Architektur-Erkennung (Option 93), iPXE-Chainload-Weiche (Option 77), UEFI-HTTP-Boot (Option 60 `HTTPClient`), PXE-Port 4011 |
-| **Diagnose** | Rogue-DHCP-Scan mit MAC und Hersteller des fremden Servers, Port-Konflikte, TFTP-Loopback-Test, Firewall-Hinweise |
-| **Leitplanken** | Auto-Shutdown-Timer, IP-/CIDR-Whitelist, kein Überschreiben vorhandener Uploads, Full-DHCP läuft bei fremdem DHCP-Server für die Sitzung als ProxyDHCP; lässt sich das nicht prüfen, startet DHCP gar nicht (`rogue_guard`) |
+| **TFTP** | RFC 1350, option negotiation RFC 2347/2348/2349 (`blksize`, `tsize`, `timeout`), RFC 7440 `windowsize`, read-only by default, upload jail, path traversal protection, netascii |
+| **HTTP** | GET/HEAD with `Range`, directory listings, UEFI HTTP boot, optional PUT/POST upload into the jail |
+| **Templates** | Render missing device files (`SEP<MAC>.cnf.xml`, `<MAC>.cfg` …) from templates with placeholders |
+| **ISO mount** | Serve `.iso` images under `/iso/<name>/` via TFTP and HTTP without extracting them; for Debian Live ISOs tftp-NG generates an iPXE boot menu as long as there is no `boot.ipxe` of your own |
+| **Syslog** | RFC 3164 & 5424, filter by severity/source/full text, export, capture to file |
+| **DHCP / ProxyDHCP** | Pool, option 66/67, architecture detection (option 93), iPXE chainload switch (option 77), UEFI HTTP boot (option 60 `HTTPClient`), PXE port 4011 |
+| **Diagnostics** | Rogue DHCP scan showing MAC and vendor of the foreign server, port conflicts, TFTP loopback test, firewall hints |
+| **Safeguards** | Auto-shutdown timer, IP/CIDR whitelist, existing uploads are never overwritten, full DHCP runs as ProxyDHCP for the session when a foreign DHCP server answers; if that cannot be checked, DHCP does not start at all (`rogue_guard`) |
 
-## Bauen mit Cargo
+## Download
+
+Ready-made builds for Windows x64, Linux x64 (with GUI) and Linux x64 headless (musl, static)
+are available under [Releases](https://github.com/RayTrunk/tftp-ng/releases), each with `SHA256SUMS.txt`.
+The Windows executable is not signed, so SmartScreen asks for confirmation on first start.
+
+## Building with Cargo
 
 ```bash
-cargo build --release                       # Windows: target\release\tftp-ng.exe (statische CRT, mit Icon)
-cargo build --release --target x86_64-unknown-linux-gnu    # Linux mit GUI
-cargo build --release --no-default-features --target x86_64-unknown-linux-musl   # Linux headless, voll statisch
+cargo build --release                       # Windows: target\release\tftp-ng.exe (static CRT, with icon)
+cargo build --release --target x86_64-unknown-linux-gnu    # Linux with GUI
+cargo build --release --no-default-features --target x86_64-unknown-linux-musl   # Linux headless, fully static
 ```
 
-Die Linux-Ziele sind bisher nur mit `cargo check` geprüft (GNU-Ziel, mit und ohne GUI), also weder
-gelinkt noch auf Linux ausgeführt; das musl-Ziel ist ungeprüft. Die GUI lädt unter Linux zur Laufzeit
-die X11- bzw. Wayland- und OpenGL-Bibliotheken des Systems.
+CI builds and tests every push on Windows and Linux (all tests, Clippy, smoke test of the binary)
+and builds all three targets. Not yet tried on Linux: the GUI, binding ports 67/69 and PXE on a real
+network. On Linux the GUI loads the system's X11 or Wayland and OpenGL libraries at runtime.
 
-## Starten: GUI, Headless, Selbsttest
+## Running: GUI, headless, self-test
 
 ```bash
 tftp-ng                                   # GUI
-tftp-ng --headless                        # Dienste ohne GUI, bis Ctrl+C / Auto-Shutdown
-# Profil, Interface, Root-Verzeichnis und Auto-Stopp nach 60 Minuten für diese Sitzung
-# (unter Linux brauchen die Ports 67/69 Root-Rechte oder setcap, siehe „Betrieb“):
+tftp-ng --headless                        # services without GUI, until Ctrl+C / auto-shutdown
+# profile, interface, root directory and auto-shutdown after 60 minutes for this session
+# (on Linux ports 67/69 need root or setcap, see "Operation"):
 tftp-ng --headless -p pxe-install -i 192.168.10.1 -r /srv/tftp --auto-shutdown 60
-tftp-ng --probe                           # Selbsttest; Exit-Code 0 = OK, 1 = Warnungen, 2 = Fehler
-tftp-ng --list-profiles                   # Profile auflisten (legt tftp-ng.toml an, falls sie fehlt)
-tftp-ng --list-interfaces                 # IPv4-Interfaces des Systems
+tftp-ng --probe                           # self-test; exit code 0 = OK, 1 = warnings, 2 = errors
+tftp-ng --list-profiles                   # list profiles (creates tftp-ng.toml if missing)
+tftp-ng --list-interfaces                 # the system's IPv4 interfaces
+tftp-ng --lang de                         # language for this session: auto, de or en
 ```
 
-Beim ersten Start entsteht `tftp-ng.toml` neben der Executable mit den Profilen
-`default`, `pxe-install`, `voip-provisioning` und `router-recovery`. Relative Pfade in der
-Konfiguration beziehen sich auf diesen Ordner; Exe, Konfiguration und Root-Verzeichnis können so gemeinsam
-auf einen USB-Stick. Ein relatives `-r` bezieht sich dagegen auf das aktuelle Arbeitsverzeichnis.
-CLI-Angaben (`-p`, `-i`, `-r`, `--auto-shutdown`) gelten nur für die Sitzung: „Speichern“ in der GUI
-schreibt sie nicht in die Datei, solange man das jeweilige Feld nicht selbst ändert.
+**Language:** UI, messages, logs and CLI help are available in English and German. The default is
+`language = "auto"` in `tftp-ng.toml`: German if the system uses German, otherwise English.
+You can also switch in the GUI (header, "Language") or with `--lang`.
 
-## Konfiguration in `tftp-ng.toml`
+On first start `tftp-ng.toml` is created next to the executable with the profiles
+`default`, `pxe-install`, `voip-provisioning` and `router-recovery`. Relative paths in the
+configuration refer to that folder, so executable, configuration and root directory can live together
+on a USB stick. A relative `-r`, however, refers to the current working directory.
+CLI values (`-p`, `-i`, `-r`, `--auto-shutdown`, `--lang`) apply to the session only: "Save" in the GUI
+does not write them to the file unless you change the field yourself.
 
-Der Auszug zeigt das Profil `pxe-install` mit TFTP, HTTP, ProxyDHCP und Bootdateien je Client-Architektur:
+## Configuration in `tftp-ng.toml`
+
+The excerpt shows the `pxe-install` profile with TFTP, HTTP, ProxyDHCP and boot files per client architecture:
 
 ```toml
+language = "auto"                 # auto, de or en
 active_profile = "pxe-install"
 
 [profiles.pxe-install]
-interface = "192.168.10.1"        # 0.0.0.0 = alle Interfaces
+interface = "192.168.10.1"        # 0.0.0.0 = all interfaces
 root_dir = "tftp-root"
-upload_dir = "uploads"            # Write-Jail, immer unterhalb von root_dir
+upload_dir = "uploads"            # write jail, always below root_dir
 auto_shutdown_minutes = 60
 iso_mounts = ["isos/ubuntu-24.04.iso"]   # → /iso/ubuntu-24.04/...
 
@@ -70,57 +84,58 @@ max_windowsize = 64
 [profiles.pxe-install.http]
 enabled = true
 port = 8080
-boot_menu = true                  # fehlt boot.ipxe: Menü für Live-ISOs (Debian-Live-Aufbau) erzeugen
+boot_menu = true                  # no boot.ipxe: generate a menu for live ISOs (Debian Live layout)
 
 [profiles.pxe-install.dhcp]
 enabled = true
-mode = "proxy"                    # oder "full" (eigener Adresspool – nur in isolierten Netzen!)
-rogue_guard = true                # nur "full": antwortet beim Start ein fremder DHCP-Server, läuft
-                                  # DHCP als ProxyDHCP (keine Adressvergabe); scheitert die Prüfung,
-                                  # startet DHCP nicht
+mode = "proxy"                    # or "full" (own address pool – isolated networks only!)
+rogue_guard = true                # "full" only: if a foreign DHCP server answers at start, DHCP runs
+                                  # as ProxyDHCP (no address assignment); if the check fails,
+                                  # DHCP does not start
 
 [profiles.pxe-install.dhcp.boot]
-bios = "undionly.kpxe"            # Option 93 = 0x0000
+bios = "undionly.kpxe"            # option 93 = 0x0000
 uefi_x64 = "ipxe.efi"             # 0x0007 / 0x0009
 uefi_arm64 = "bootaa64.efi"       # 0x000B
-ipxe_script = "boot.ipxe"         # wenn bereits iPXE anfragt (Option 77)
+ipxe_script = "boot.ipxe"         # when iPXE is already asking (option 77)
 fallback = "undionly.kpxe"
 
 [profiles.pxe-install.security]
 allowed_clients = ["192.168.10.0/24"]
 ```
 
-Unbekannte Schlüssel werden abgelehnt (Tippfehler-Schutz); fehlende Werte erhalten Standardwerte.
+Unknown keys are rejected (typo protection); missing values get defaults.
 
-### Template-Platzhalter
+### Template placeholders
 
-In Vorlagen stehen diese Platzhalter zur Verfügung:
+These placeholders are available in templates:
 `{{CLIENT_IP}}`, `{{CLIENT_MAC}}` (`aa:bb:…`), `{{CLIENT_MAC_RAW}}` (`aabb…`), `{{CLIENT_MAC_UPPER}}` (`AABB…`),
-`{{SERVER_IP}}`, `{{FILENAME}}`, `{{TIMESTAMP}}` (RFC 3339, lokale Zeit), `{{DATE}}` (`YYYY-MM-DD`). Die MAC stammt aus der
-DHCP-Lease-Tabelle oder wird aus dem Dateinamen gelesen.
+`{{SERVER_IP}}`, `{{FILENAME}}`, `{{TIMESTAMP}}` (RFC 3339, local time), `{{DATE}}` (`YYYY-MM-DD`). The MAC comes from the
+DHCP lease table or is read from the file name.
 
-## Betrieb: Ports, Firewall, Netzwerkkarten, Startzeit
+## Operation: ports, firewall, network cards, startup time
 
-* **Ports < 1024 unter Linux** (69, 67, 514) benötigen Root-Rechte oder
-  `sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng`; alternativ Syslog auf 1514.
-* **Windows-Firewall:** `--probe` prüft, ob eine Eingangsregel existiert, und nennt den
-  passenden `netsh`-Befehl.
-* **Mehrere Netzwerkkarten:** Für DHCP/ProxyDHCP ein konkretes Interface wählen, sonst wird
-  die Server-Adresse (Option 54/66) geraten.
-* **Startzeit:** Auf dem Testsystem (AMD-Grafiktreiber) erscheint das Fenster nach rund 175 ms.
-  Davon braucht tftp-NG selbst ~1 ms zur Initialisierung und ~4 ms für den ersten Frame; den Rest
-  kostet das Anlegen von Fenster und OpenGL-Kontext im Grafiktreiber. Mit `-v` werden die Messpunkte geloggt.
+* **Ports < 1024 on Linux** (69, 67, 514) need root or
+  `sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng`; alternatively put Syslog on 1514.
+* **Windows Firewall:** `--probe` checks whether an inbound rule exists and prints the
+  matching `netsh` command.
+* **Several network cards:** pick a specific interface for DHCP/ProxyDHCP, otherwise the
+  server address (option 54/66) has to be guessed.
+* **Startup time:** on the test system (AMD graphics driver) the window appears after about 175 ms.
+  tftp-NG itself needs ~1 ms to initialise and ~4 ms for the first frame; the rest is spent by the
+  graphics driver creating the window and OpenGL context. With `-v` the measurement points are logged.
 
-## Tests und Codestruktur
+## Tests and code structure
 
 ```bash
-cargo test                        # Unit- und End-to-End-Tests (TFTP inkl. Paketverlust, HTTP, ISO, DHCP-Logik)
+cargo test                        # unit and end-to-end tests (TFTP incl. packet loss, HTTP, ISO, DHCP logic)
 cargo clippy --all-targets -- -D warnings
 ```
 
-Die Dienste liegen in `src/servers/{tftp,http,syslog,dhcp}`, Pfadschutz, ISO und Templates in `src/vfs`,
-Start/Stopp und Auto-Shutdown in `src/supervisor.rs`, der Selbsttest in `src/diag.rs` und die GUI (egui) in `src/gui`.
+The services live in `src/servers/{tftp,http,syslog,dhcp}`, path protection, ISO and templates in `src/vfs`,
+start/stop and auto-shutdown in `src/supervisor.rs`, the self-test in `src/diag.rs`, the GUI (egui) in `src/gui`
+and the translations (`tr!`/`trf!`, German and English side by side) in `src/i18n.rs`.
 
-## Lizenz
+## License
 
-tftp-NG steht wahlweise unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE).
+tftp-NG is licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

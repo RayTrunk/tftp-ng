@@ -2,3 +2,4 @@
 /tftp-ng.toml
 /tftp-root/
 *.log
+/.claude/
