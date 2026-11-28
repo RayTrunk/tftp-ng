@@ -112,7 +112,12 @@ pub async fn download(
             (apply_oack(&[], opts.timeout), None, Some(buf[..n].to_vec()))
         }
         Ok(Packet::Error { code, message }) => return Err(TransferError::Peer { code, message }),
-        _ => return Err(TransferError::Protocol("unerwartete Antwort auf RRQ")),
+        _ => {
+            return Err(TransferError::Protocol(crate::tr!(
+                "unerwartete Antwort auf RRQ",
+                "unexpected reply to RRQ"
+            )));
+        }
     };
     let params = Params {
         blksize: neg.blksize,
@@ -163,7 +168,12 @@ pub async fn upload(
         Ok(Packet::Oack(o)) => apply_oack(&o, opts.timeout),
         Ok(Packet::Ack(0)) => apply_oack(&[], opts.timeout),
         Ok(Packet::Error { code, message }) => return Err(TransferError::Peer { code, message }),
-        _ => return Err(TransferError::Protocol("unerwartete Antwort auf WRQ")),
+        _ => {
+            return Err(TransferError::Protocol(crate::tr!(
+                "unerwartete Antwort auf WRQ",
+                "unexpected reply to WRQ"
+            )));
+        }
     };
     let params = Params {
         blksize: if neg.blksize == 0 {

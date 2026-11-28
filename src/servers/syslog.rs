@@ -366,9 +366,13 @@ impl SyslogServer {
                 .create(true)
                 .append(true)
                 .open(p)
-                .map_err(
-                    |e| warn!(target: "syslog", "Syslog-Datei {} nicht öffnbar: {e}", p.display()),
-                )
+                .map_err(|e| {
+                    warn!(target: "syslog", "{}", crate::trf!(
+                        "Syslog-Datei {} nicht öffnbar: {e}",
+                        "Cannot open syslog file {}: {e}",
+                        p.display()
+                    ))
+                })
                 .ok()
         });
         let mut buf = vec![0u8; 65536];
@@ -379,7 +383,7 @@ impl SyslogServer {
                     Ok(v) => v,
                     Err(e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
                     Err(e) => {
-                        warn!(target: "syslog", "Empfangsfehler: {e}");
+                        warn!(target: "syslog", "{}", crate::trf!("Empfangsfehler: {e}", "Receive error: {e}"));
                         continue;
                     }
                 },
@@ -402,11 +406,14 @@ impl SyslogServer {
             if let Some(f) = file.as_mut()
                 && let Err(e) = writeln!(f, "{msg}")
             {
-                warn!(target: "syslog", "Schreiben in Syslog-Datei fehlgeschlagen: {e}");
+                warn!(target: "syslog", "{}", crate::trf!(
+                    "Schreiben in Syslog-Datei fehlgeschlagen: {e}",
+                    "Writing to syslog file failed: {e}"
+                ));
                 file = None;
             }
         }
-        info!(target: "syslog", "Syslog-Server gestoppt");
+        info!(target: "syslog", "{}", crate::tr!("Syslog-Server gestoppt", "Syslog server stopped"));
     }
 }
 

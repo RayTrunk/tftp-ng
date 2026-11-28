@@ -93,10 +93,10 @@ impl HttpServer {
         .with_graceful_shutdown(async move { shutdown.cancelled().await });
         // Hängende Verbindungen dürfen den Stopp nicht blockieren.
         tokio::select! {
-            r = serve => if let Err(e) = r { warn!(target: "http", "HTTP-Server beendet mit Fehler: {e}") },
+            r = serve => if let Err(e) = r { warn!(target: "http", "{}", crate::trf!("HTTP-Server beendet mit Fehler: {e}", "HTTP server exited with error: {e}")) },
             _ = async { token.cancelled().await; tokio::time::sleep(std::time::Duration::from_secs(3)).await } => {}
         }
-        info!(target: "http", "HTTP-Server gestoppt");
+        info!(target: "http", "{}", crate::tr!("HTTP-Server gestoppt", "HTTP server stopped"));
     }
 }
 
@@ -116,7 +116,13 @@ async fn handle(
 ) -> Response {
     let ctx = &shared.ctx;
     if !ctx.filter.is_allowed(conn.remote.ip()) {
-        warn!(target: "http", "{} {} von {} abgelehnt (Client-Filter)", req.method(), req.uri().path(), conn.remote);
+        warn!(target: "http", "{}", crate::trf!(
+            "{} {} von {} abgelehnt (Client-Filter)",
+            "{} {} from {} rejected (client filter)",
+            req.method(),
+            req.uri().path(),
+            conn.remote
+        ));
         return status(StatusCode::FORBIDDEN, "Forbidden");
     }
     let Some(path) = percent_decode(req.uri().path()) else {
@@ -173,7 +179,7 @@ async fn serve_get(
     let entry = match ctx.vfs.lookup(path, &client) {
         Ok(e) => e,
         Err(e) => {
-            warn!(target: "http", "GET {path} von {}: {e}", conn.remote.ip());
+            warn!(target: "http", "{}", crate::trf!("GET {path} von {}: {e}", "GET {path} from {}: {e}", conn.remote.ip()));
             return vfs_status(&e);
         }
     };
@@ -296,7 +302,7 @@ async fn serve_content(
     let reader = match content.open(start).await {
         Ok(r) => r,
         Err(e) => {
-            warn!(target: "http", "GET {path}: Datei nicht lesbar: {e}");
+            warn!(target: "http", "{}", crate::trf!("GET {path}: Datei nicht lesbar: {e}", "GET {path}: file not readable: {e}"));
             return status(StatusCode::INTERNAL_SERVER_ERROR, "I/O error");
         }
     };
@@ -304,11 +310,15 @@ async fn serve_content(
     let reader = reader.take(count);
     info!(
         target: "http",
-        "GET {path} von {} → {} ({}{})",
-        conn.remote.ip(),
-        code.as_u16(),
-        human_bytes(count),
-        if code == StatusCode::PARTIAL_CONTENT { format!(", ab Byte {start}") } else { String::new() }
+        "{}",
+        crate::trf!(
+            "GET {path} von {} → {} ({}{})",
+            "GET {path} from {} → {} ({}{})",
+            conn.remote.ip(),
+            code.as_u16(),
+            human_bytes(count),
+            if code == StatusCode::PARTIAL_CONTENT { crate::trf!(", ab Byte {start}", ", from byte {start}") } else { String::new() }
+        )
     );
     let transfer = shared.ctx.state.transfers.begin(
         ServiceKind::Http,
@@ -347,8 +357,11 @@ impl<S: Stream<Item = io::Result<Bytes>> + Unpin> Stream for ProgressStream<S> {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.token.is_cancelled() {
             self.done = true;
-            self.transfer
-                .finish(Err("abgebrochen (Server wird beendet)".into()));
+            self.transfer.finish(Err(crate::tr!(
+                "abgebrochen (Server wird beendet)",
+                "cancelled (server shutting down)"
+            )
+            .into()));
             return Poll::Ready(Some(Err(io::Error::other("server shutdown"))));
         }
         let poll = self.inner.poll_next_unpin(cx);
@@ -373,7 +386,7 @@ impl<S: Stream<Item = io::Result<Bytes>> + Unpin> Stream for ProgressStream<S> {
                     let result = if self.remaining == 0 {
                         Ok(())
                     } else {
-                        Err("Datei vorzeitig zu Ende".into())
+                        Err(crate::tr!("Datei vorzeitig zu Ende", "file ended prematurely").into())
                     };
                     self.transfer.finish(result);
                 }
@@ -387,8 +400,11 @@ impl<S: Stream<Item = io::Result<Bytes>> + Unpin> Stream for ProgressStream<S> {
 impl<S> Drop for ProgressStream<S> {
     fn drop(&mut self) {
         if !self.done {
-            self.transfer
-                .finish(Err("Verbindung vom Client getrennt".into()));
+            self.transfer.finish(Err(crate::tr!(
+                "Verbindung vom Client getrennt",
+                "connection closed by client"
+            )
+            .into()));
         }
     }
 }
@@ -396,13 +412,18 @@ impl<S> Drop for ProgressStream<S> {
 async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request) -> Response {
     let ctx = &shared.ctx;
     if !ctx.allow_upload {
-        warn!(target: "http", "{} {path} von {} abgelehnt: Uploads deaktiviert", req.method(), conn.remote.ip());
+        warn!(target: "http", "{}", crate::trf!(
+            "{} {path} von {} abgelehnt: Uploads deaktiviert",
+            "{} {path} from {} rejected: uploads disabled",
+            req.method(),
+            conn.remote.ip()
+        ));
         return status(StatusCode::FORBIDDEN, "Uploads disabled");
     }
     let target = match resolve_upload(&ctx.upload_dir, path, ctx.allow_overwrite) {
         Ok(t) => t,
         Err(e) => {
-            warn!(target: "http", "Upload {path} von {}: {e}", conn.remote.ip());
+            warn!(target: "http", "{}", crate::trf!("Upload {path} von {}: {e}", "Upload {path} from {}: {e}", conn.remote.ip()));
             return vfs_status(&e);
         }
     };
@@ -418,7 +439,10 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
     {
         Ok(t) => t,
         Err(e) => {
-            warn!(target: "http", "Upload {path}: Temporärdatei nicht anlegbar: {e}");
+            warn!(target: "http", "{}", crate::trf!(
+                "Upload {path}: Temporärdatei nicht anlegbar: {e}",
+                "Upload {path}: cannot create temporary file: {e}"
+            ));
             return status(StatusCode::INTERNAL_SERVER_ERROR, "I/O error");
         }
     };
@@ -434,7 +458,12 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
         path,
         total,
     );
-    info!(target: "http", "Upload {path} von {} → {}", conn.remote.ip(), target.display());
+    info!(target: "http", "{}", crate::trf!(
+        "Upload {path} von {} → {}",
+        "Upload {path} from {} → {}",
+        conn.remote.ip(),
+        target.display()
+    ));
 
     let result: io::Result<u64> = async {
         let mut file = tokio::io::BufWriter::new(tokio::fs::File::from_std(temp.reopen()?));
@@ -442,7 +471,7 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
         let mut written = 0u64;
         loop {
             let chunk = tokio::select! {
-                _ = shared.token.cancelled() => return Err(io::Error::other("Server wird beendet")),
+                _ = shared.token.cancelled() => return Err(io::Error::other(crate::tr!("Server wird beendet", "server shutting down"))),
                 c = body.next() => c,
             };
             let Some(chunk) = chunk else { break };
@@ -466,7 +495,7 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
     });
     match result {
         Ok(n) => {
-            info!(target: "http", "Upload {path} gespeichert ({})", human_bytes(n));
+            info!(target: "http", "{}", crate::trf!("Upload {path} gespeichert ({})", "Upload {path} saved ({})", human_bytes(n)));
             transfer.finish(Ok(()));
             if existed {
                 StatusCode::NO_CONTENT.into_response()
@@ -475,7 +504,7 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
             }
         }
         Err(e) => {
-            warn!(target: "http", "Upload {path} fehlgeschlagen: {e}");
+            warn!(target: "http", "{}", crate::trf!("Upload {path} fehlgeschlagen: {e}", "Upload {path} failed: {e}"));
             transfer.finish(Err(e.to_string()));
             if e.kind() == io::ErrorKind::AlreadyExists {
                 status(StatusCode::CONFLICT, "File exists")

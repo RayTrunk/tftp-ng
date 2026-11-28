@@ -42,13 +42,30 @@ pub enum TransferError {
 impl fmt::Display for TransferError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Timeout => f.write_str("Zeitüberschreitung (keine Antwort der Gegenstelle)"),
+            Self::Timeout => f.write_str(crate::tr!(
+                "Zeitüberschreitung (keine Antwort der Gegenstelle)",
+                "timeout (no reply from peer)"
+            )),
             Self::Peer { code, message } => {
-                write!(f, "Gegenstelle meldet Fehler {code}: {message}")
+                write!(
+                    f,
+                    "{}",
+                    crate::trf!(
+                        "Gegenstelle meldet Fehler {code}: {message}",
+                        "peer reported error {code}: {message}"
+                    )
+                )
             }
-            Self::Protocol(m) => write!(f, "Protokollfehler: {m}"),
-            Self::Io(e) => write!(f, "E/A-Fehler: {e}"),
-            Self::Cancelled => f.write_str("abgebrochen (Server wird beendet)"),
+            Self::Protocol(m) => write!(
+                f,
+                "{}",
+                crate::trf!("Protokollfehler: {m}", "protocol error: {m}")
+            ),
+            Self::Io(e) => write!(f, "{}", crate::trf!("E/A-Fehler: {e}", "I/O error: {e}")),
+            Self::Cancelled => f.write_str(crate::tr!(
+                "abgebrochen (Server wird beendet)",
+                "cancelled (server shutting down)"
+            )),
         }
     }
 }
@@ -344,7 +361,10 @@ pub async fn receive_stream<W: AsyncWrite + Unpin + ?Sized>(
             Ok(Packet::Data { block, data }) => {
                 if block == expected as u16 {
                     if data.len() > bs {
-                        return Err(TransferError::Protocol("DATA-Block größer als blksize"));
+                        return Err(TransferError::Protocol(crate::tr!(
+                            "DATA-Block größer als blksize",
+                            "DATA block larger than blksize"
+                        )));
                     }
                     match decoder.as_deref_mut() {
                         Some(dec) => {

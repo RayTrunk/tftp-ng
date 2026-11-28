@@ -109,10 +109,13 @@ fn cstr(b: &[u8]) -> String {
 impl DhcpPacket {
     pub fn parse(b: &[u8]) -> Result<Self, &'static str> {
         if b.len() < 240 {
-            return Err("Paket zu kurz");
+            return Err(crate::tr!("Paket zu kurz", "packet too short"));
         }
         if b[236..240] != MAGIC {
-            return Err("kein DHCP-Magic-Cookie (BOOTP?)");
+            return Err(crate::tr!(
+                "kein DHCP-Magic-Cookie (BOOTP?)",
+                "no DHCP magic cookie (BOOTP?)"
+            ));
         }
         let mut options: Vec<(u8, Vec<u8>)> = Vec::new();
         let mut i = 240;
@@ -122,8 +125,13 @@ impl DhcpPacket {
                 opt::PAD => i += 1,
                 opt::END => break,
                 _ => {
-                    let len = *b.get(i + 1).ok_or("Option abgeschnitten")? as usize;
-                    let data = b.get(i + 2..i + 2 + len).ok_or("Option abgeschnitten")?;
+                    let len = *b
+                        .get(i + 1)
+                        .ok_or(crate::tr!("Option abgeschnitten", "option truncated"))?
+                        as usize;
+                    let data = b
+                        .get(i + 2..i + 2 + len)
+                        .ok_or(crate::tr!("Option abgeschnitten", "option truncated"))?;
                     // RFC 3396: mehrfach vorkommende Optionen werden aneinandergehängt.
                     match options.iter_mut().find(|(c, _)| *c == code) {
                         Some((_, v)) => v.extend_from_slice(data),

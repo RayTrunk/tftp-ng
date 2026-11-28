@@ -248,7 +248,7 @@ impl DhcpServer {
                 },
             }
         }
-        info!(target: "dhcp", "DHCP-Server gestoppt");
+        info!(target: "dhcp", "{}", crate::tr!("DHCP-Server gestoppt", "DHCP server stopped"));
     }
 
     async fn handle(&self, raw: &[u8], src: SocketAddr, from_pxe_port: bool) {
@@ -256,7 +256,7 @@ impl DhcpServer {
             Ok(p) if p.op == packet::BOOTREQUEST => p,
             Ok(_) => return,
             Err(e) => {
-                debug!(target: "dhcp", "Ungültiges Paket von {src}: {e}");
+                debug!(target: "dhcp", "{}", crate::trf!("Ungültiges Paket von {src}: {e}", "Invalid packet from {src}: {e}"));
                 return;
             }
         };
@@ -289,10 +289,14 @@ impl DhcpServer {
         let Some(reply) = reply else {
             debug!(
                 target: "dhcp",
-                "{} von {mac} ({src}{}, Server-ID {:?}, Netboot: {netboot}) ignoriert",
-                msg.label(),
-                if from_pxe_port { ", Port 4011" } else { "" },
-                pkt.server_id()
+                "{}",
+                crate::trf!(
+                    "{} von {mac} ({src}{}, Server-ID {:?}, Netboot: {netboot}) ignoriert",
+                    "{} from {mac} ({src}{}, server ID {:?}, netboot: {netboot}) ignored",
+                    msg.label(),
+                    if from_pxe_port { ", Port 4011" } else { "" },
+                    pkt.server_id()
+                )
             );
             return;
         };
@@ -310,15 +314,19 @@ impl DhcpServer {
             .unwrap_or_else(|| "-".into());
         info!(
             target: "dhcp",
-            "{} von {mac} ({arch}{}) → {} {}{}",
-            msg.label(),
-            if pkt.is_ipxe() { ", iPXE" } else { "" },
-            reply_type.label(),
-            if reply.yiaddr.is_unspecified() { String::new() } else { format!("{} ", reply.yiaddr) },
-            decision.as_ref().map(|d| format!("Bootfile {}", d.bootfile)).unwrap_or_default()
+            "{}",
+            crate::trf!(
+                "{} von {mac} ({arch}{}) → {} {}{}",
+                "{} from {mac} ({arch}{}) → {} {}{}",
+                msg.label(),
+                if pkt.is_ipxe() { ", iPXE" } else { "" },
+                reply_type.label(),
+                if reply.yiaddr.is_unspecified() { String::new() } else { format!("{} ", reply.yiaddr) },
+                decision.as_ref().map(|d| format!("Bootfile {}", d.bootfile)).unwrap_or_default()
+            )
         );
         if let Err(e) = sock.send_to(&reply.encode(), dest).await {
-            warn!(target: "dhcp", "Antwort an {dest} fehlgeschlagen: {e}");
+            warn!(target: "dhcp", "{}", crate::trf!("Antwort an {dest} fehlgeschlagen: {e}", "Reply to {dest} failed: {e}"));
         }
     }
 
@@ -336,7 +344,7 @@ impl DhcpServer {
         match msg {
             MessageType::Discover => {
                 let Some(ip) = lock(&self.pool).offer(mac, pkt.requested_ip(), now) else {
-                    warn!(target: "dhcp", "DISCOVER von {mac}: IP-Pool erschöpft");
+                    warn!(target: "dhcp", "{}", crate::trf!("DISCOVER von {mac}: IP-Pool erschöpft", "DISCOVER from {mac}: IP pool exhausted"));
                     return None;
                 };
                 let mut r = pkt.reply(MessageType::Offer, server);
@@ -383,7 +391,7 @@ impl DhcpServer {
             }
             MessageType::Decline => {
                 if let Some(ip) = pkt.requested_ip() {
-                    warn!(target: "dhcp", "{mac} meldet {ip} als belegt (DECLINE)");
+                    warn!(target: "dhcp", "{}", crate::trf!("{mac} meldet {ip} als belegt (DECLINE)", "{mac} reports {ip} as in use (DECLINE)"));
                     lock(&self.pool).decline(mac, ip, now);
                 }
                 None
@@ -492,7 +500,7 @@ async fn recv_opt(sock: Option<&UdpSocket>, buf: &mut [u8]) -> io::Result<(usize
 
 async fn recv_error(e: io::Error) {
     if e.kind() != io::ErrorKind::ConnectionReset {
-        warn!(target: "dhcp", "Empfangsfehler: {e}");
+        warn!(target: "dhcp", "{}", crate::trf!("Empfangsfehler: {e}", "Receive error: {e}"));
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }

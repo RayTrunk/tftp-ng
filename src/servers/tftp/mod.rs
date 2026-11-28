@@ -86,7 +86,7 @@ impl TftpServer {
                     Ok(v) => v,
                     Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => continue,
                     Err(e) => {
-                        warn!(target: "tftp", "Empfangsfehler: {e}");
+                        warn!(target: "tftp", "{}", crate::trf!("Empfangsfehler: {e}", "Receive error: {e}"));
                         tokio::time::sleep(Duration::from_millis(100)).await;
                         continue;
                     }
@@ -94,7 +94,7 @@ impl TftpServer {
             };
             self.dispatch(&buf[..n], peer, bind_ip, &token).await;
         }
-        info!(target: "tftp", "TFTP-Server gestoppt");
+        info!(target: "tftp", "{}", crate::tr!("TFTP-Server gestoppt", "TFTP server stopped"));
     }
 
     async fn dispatch(
@@ -108,11 +108,14 @@ impl TftpServer {
             Ok(Packet::Rrq(r)) => (r, false),
             Ok(Packet::Wrq(r)) => (r, true),
             Ok(other) => {
-                debug!(target: "tftp", "Unerwartetes Paket von {peer} auf dem Server-Port: {other:?}");
+                debug!(target: "tftp", "{}", crate::trf!(
+                    "Unerwartetes Paket von {peer} auf dem Server-Port: {other:?}",
+                    "Unexpected packet from {peer} on the server port: {other:?}"
+                ));
                 return;
             }
             Err(e) => {
-                warn!(target: "tftp", "Ungültige Anfrage von {peer}: {e}");
+                warn!(target: "tftp", "{}", crate::trf!("Ungültige Anfrage von {peer}: {e}", "Invalid request from {peer}: {e}"));
                 let _ = self
                     .socket
                     .send_to(&encode_error(ErrorCode::IllegalOperation, e.0), peer)
@@ -122,7 +125,11 @@ impl TftpServer {
         };
 
         if !self.ctx.filter.is_allowed(peer.ip()) {
-            warn!(target: "tftp", "Anfrage von {peer} abgelehnt (Client-Filter): {}", req.filename);
+            warn!(target: "tftp", "{}", crate::trf!(
+                "Anfrage von {peer} abgelehnt (Client-Filter): {}",
+                "Request from {peer} rejected (client filter): {}",
+                req.filename
+            ));
             let _ = self
                 .socket
                 .send_to(
@@ -135,7 +142,7 @@ impl TftpServer {
 
         // Wiederholte RRQ/WRQ desselben Clients (z. B. OACK verloren) nicht doppelt bedienen.
         if !lock(&self.active).insert(peer) {
-            debug!(target: "tftp", "Doppelte Anfrage von {peer} ignoriert");
+            debug!(target: "tftp", "{}", crate::trf!("Doppelte Anfrage von {peer} ignoriert", "Duplicate request from {peer} ignored"));
             return;
         }
 
@@ -161,12 +168,12 @@ async fn session(
     let sock = match UdpSocket::bind(SocketAddr::new(bind_ip, 0)).await {
         Ok(s) => s,
         Err(e) => {
-            warn!(target: "tftp", "Kein Transfer-Socket für {peer}: {e}");
+            warn!(target: "tftp", "{}", crate::trf!("Kein Transfer-Socket für {peer}: {e}", "No transfer socket for {peer}: {e}"));
             return;
         }
     };
     if let Err(e) = sock.connect(peer).await {
-        warn!(target: "tftp", "Verbindung zu {peer} fehlgeschlagen: {e}");
+        warn!(target: "tftp", "{}", crate::trf!("Verbindung zu {peer} fehlgeschlagen: {e}", "Connection to {peer} failed: {e}"));
         return;
     }
     let server_ip = sock.local_addr().map(|a| a.ip()).unwrap_or(bind_ip);
@@ -234,7 +241,7 @@ async fn read_session(
     let content = match ctx.vfs.lookup_file(&req.filename, &client) {
         Ok(c) => c,
         Err(e) => {
-            warn!(target: "tftp", "RRQ {} von {peer}: {e}", req.filename);
+            warn!(target: "tftp", "{}", crate::trf!("RRQ {} von {peer}: {e}", "RRQ {} from {peer}: {e}", req.filename));
             let _ = sock.send(&vfs_reply(&e)).await;
             return;
         }
@@ -253,7 +260,11 @@ async fn read_session(
     let (mut reader, len) = match opened {
         Ok(v) => v,
         Err(e) => {
-            warn!(target: "tftp", "RRQ {} von {peer}: Datei nicht lesbar: {e}", req.filename);
+            warn!(target: "tftp", "{}", crate::trf!(
+                "RRQ {} von {peer}: Datei nicht lesbar: {e}",
+                "RRQ {} from {peer}: file not readable: {e}",
+                req.filename
+            ));
             let _ = sock
                 .send(&encode_error(ErrorCode::Undefined, "I/O error"))
                 .await;
@@ -264,12 +275,16 @@ async fn read_session(
     let neg = negotiate(&req.options, &ctx.limits(), Some(len));
     info!(
         target: "tftp",
-        "RRQ {} von {peer} ({}, blksize={}, windowsize={}{})",
-        req.filename,
-        human_bytes(len),
-        neg.blksize,
-        neg.windowsize,
-        if content.kind == crate::vfs::ContentKind::Template { ", Template" } else { "" }
+        "{}",
+        crate::trf!(
+            "RRQ {} von {peer} ({}, blksize={}, windowsize={}{})",
+            "RRQ {} from {peer} ({}, blksize={}, windowsize={}{})",
+            req.filename,
+            human_bytes(len),
+            neg.blksize,
+            neg.windowsize,
+            if content.kind == crate::vfs::ContentKind::Template { crate::tr!(", Template", ", template") } else { "" }
+        )
     );
 
     let transfer = ctx.state.transfers.begin(
@@ -301,8 +316,12 @@ async fn read_session(
     {
         info!(
             target: "tftp",
-            "RRQ {} von {peer}: Größenabfrage beendet (Client bricht nach OACK ab, typisch für UEFI-PXE; die Datei wird gleich erneut angefordert)",
-            req.filename
+            "{}",
+            crate::trf!(
+                "RRQ {} von {peer}: Größenabfrage beendet (Client bricht nach OACK ab, typisch für UEFI-PXE; die Datei wird gleich erneut angefordert)",
+                "RRQ {} from {peer}: size query finished (client aborts after OACK, typical for UEFI PXE; the file will be requested again shortly)",
+                req.filename
+            )
         );
         transfer.finish(Ok(()));
         return;
@@ -312,7 +331,7 @@ async fn read_session(
         sock,
         peer,
         &req.filename,
-        "gesendet",
+        crate::tr!("gesendet", "sent to"),
         started,
         result,
     )
@@ -333,7 +352,11 @@ async fn write_session(
     token: &CancellationToken,
 ) {
     if !ctx.cfg.allow_write {
-        warn!(target: "tftp", "WRQ {} von {peer} abgelehnt: Server ist read-only", req.filename);
+        warn!(target: "tftp", "{}", crate::trf!(
+            "WRQ {} von {peer} abgelehnt: Server ist read-only",
+            "WRQ {} from {peer} rejected: server is read-only",
+            req.filename
+        ));
         let _ = sock
             .send(&encode_error(
                 ErrorCode::AccessViolation,
@@ -345,7 +368,7 @@ async fn write_session(
     let target = match resolve_upload(&ctx.upload_dir, &req.filename, ctx.allow_overwrite) {
         Ok(t) => t,
         Err(e) => {
-            warn!(target: "tftp", "WRQ {} von {peer}: {e}", req.filename);
+            warn!(target: "tftp", "{}", crate::trf!("WRQ {} von {peer}: {e}", "WRQ {} from {peer}: {e}", req.filename));
             let _ = sock.send(&vfs_reply(&e)).await;
             return;
         }
@@ -361,7 +384,11 @@ async fn write_session(
     {
         Ok(t) => t,
         Err(e) => {
-            warn!(target: "tftp", "WRQ {} von {peer}: Temporärdatei nicht anlegbar: {e}", req.filename);
+            warn!(target: "tftp", "{}", crate::trf!(
+                "WRQ {} von {peer}: Temporärdatei nicht anlegbar: {e}",
+                "WRQ {} from {peer}: cannot create temporary file: {e}",
+                req.filename
+            ));
             let _ = sock
                 .send(&encode_error(ErrorCode::Undefined, "I/O error"))
                 .await;
@@ -379,11 +406,15 @@ async fn write_session(
     let neg = negotiate(&req.options, &ctx.limits(), None);
     info!(
         target: "tftp",
-        "WRQ {} von {peer} → {} (blksize={}, windowsize={})",
-        req.filename,
-        target.display(),
-        neg.blksize,
-        neg.windowsize
+        "{}",
+        crate::trf!(
+            "WRQ {} von {peer} → {} (blksize={}, windowsize={})",
+            "WRQ {} from {peer} → {} (blksize={}, windowsize={})",
+            req.filename,
+            target.display(),
+            neg.blksize,
+            neg.windowsize
+        )
     );
     let initial = if neg.oack.is_empty() {
         encode_ack(0).to_vec()
@@ -442,7 +473,7 @@ async fn write_session(
         sock,
         peer,
         &req.filename,
-        "empfangen",
+        crate::tr!("empfangen", "received from"),
         started,
         result,
     )
@@ -460,11 +491,18 @@ async fn finish(
 ) {
     match result {
         Ok(bytes) => {
-            info!(target: "tftp", "{file} an/von {peer} {verb}: {}", format_rate(bytes, started.elapsed()));
+            info!(target: "tftp", "{}", crate::trf!(
+                "{file} an/von {peer} {verb}: {}",
+                "{file} {verb} {peer}: {}",
+                format_rate(bytes, started.elapsed())
+            ));
             transfer.finish(Ok(()));
         }
         Err(e) => {
-            warn!(target: "tftp", "Transfer {file} mit {peer} fehlgeschlagen: {e}");
+            warn!(target: "tftp", "{}", crate::trf!(
+                "Transfer {file} mit {peer} fehlgeschlagen: {e}",
+                "Transfer of {file} with {peer} failed: {e}"
+            ));
             if let Some(reply) = e.reply() {
                 let _ = sock.send(&reply).await;
             }

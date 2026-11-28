@@ -61,7 +61,7 @@ impl std::error::Error for ParseError {}
 fn u16_at(buf: &[u8], at: usize) -> Result<u16, ParseError> {
     buf.get(at..at + 2)
         .map(|b| u16::from_be_bytes([b[0], b[1]]))
-        .ok_or(ParseError("Paket zu kurz"))
+        .ok_or(ParseError(crate::tr!("Paket zu kurz", "packet too short")))
 }
 
 /// Zerlegt NUL-terminierte Strings.
@@ -70,7 +70,10 @@ fn cstrings(buf: &[u8]) -> Result<Vec<String>, ParseError> {
         return Ok(Vec::new());
     }
     if *buf.last().unwrap() != 0 {
-        return Err(ParseError("String nicht NUL-terminiert"));
+        return Err(ParseError(crate::tr!(
+            "String nicht NUL-terminiert",
+            "string not NUL-terminated"
+        )));
     }
     Ok(buf[..buf.len() - 1]
         .split(|&b| b == 0)
@@ -84,12 +87,25 @@ fn parse_request(body: &[u8]) -> Result<Request, ParseError> {
     let filename = it
         .next()
         .filter(|f| !f.is_empty())
-        .ok_or(ParseError("Dateiname fehlt"))?;
+        .ok_or(ParseError(crate::tr!(
+            "Dateiname fehlt",
+            "file name missing"
+        )))?;
     let mode = match it.next().map(|m| m.to_ascii_lowercase()).as_deref() {
         Some("octet") => Mode::Octet,
         Some("netascii") => Mode::NetAscii,
-        Some("mail") => return Err(ParseError("Modus 'mail' wird nicht unterstützt")),
-        _ => return Err(ParseError("unbekannter Transfermodus")),
+        Some("mail") => {
+            return Err(ParseError(crate::tr!(
+                "Modus 'mail' wird nicht unterstützt",
+                "mode 'mail' is not supported"
+            )));
+        }
+        _ => {
+            return Err(ParseError(crate::tr!(
+                "unbekannter Transfermodus",
+                "unknown transfer mode"
+            )));
+        }
     };
     let rest: Vec<String> = it.collect();
     let options = rest
@@ -134,7 +150,10 @@ impl<'a> Packet<'a> {
                         .collect(),
                 ))
             }
-            _ => Err(ParseError("unbekannter Opcode")),
+            _ => Err(ParseError(crate::tr!(
+                "unbekannter Opcode",
+                "unknown opcode"
+            ))),
         }
     }
 }
