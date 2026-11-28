@@ -101,3 +101,7 @@ cargo clippy --all-targets -- -D warnings
 
 Architektur: `src/servers/{tftp,http,syslog,dhcp}` (Dienste), `src/vfs` (Pfadschutz, ISO, Templates),
 `src/supervisor.rs` (Start/Stopp, Auto-Shutdown), `src/diag.rs` (Selbsttest), `src/gui` (egui).
+
+## Lizenz
+
+Wahlweise unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE).

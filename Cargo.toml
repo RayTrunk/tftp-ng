@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server mit GUI und Headless-Modus"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/RayTrunk/tftp-ng"
 keywords = ["tftp", "pxe", "dhcp", "syslog", "netboot"]
 categories = ["network-programming", "command-line-utilities"]
 
