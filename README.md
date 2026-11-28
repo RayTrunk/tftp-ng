@@ -1,9 +1,12 @@
 # tftp-NG
 
-Portabler, moderner Nachfolger für `tftpd64` – eine einzelne Executable (Windows & Linux)
+Portabler Nachfolger für `tftpd64`: eine einzelne Executable für Windows und Linux,
 mit GUI für Ad-hoc-Einsätze und Headless-Modus für Automatisierung.
 
-| Dienst | Funktionen |
+Die Executable enthält TFTP-, HTTP-, Syslog- und DHCP/ProxyDHCP-Server; dazu kommen Templates,
+ISO-Mount, Diagnose und Leitplanken:
+
+| Bereich | Funktionen |
 |---|---|
 | **TFTP** | RFC 1350, Option-Negotiation RFC 2347/2348/2349 (`blksize`, `tsize`, `timeout`), RFC 7440 `windowsize`, Read-Only als Standard, Upload-Jail, Path-Traversal-Schutz, netascii |
 | **HTTP** | GET/HEAD mit `Range`, Verzeichnislisten, UEFI-HTTP-Boot, optionaler PUT/POST-Upload ins Jail |
@@ -12,32 +15,43 @@ mit GUI für Ad-hoc-Einsätze und Headless-Modus für Automatisierung.
 | **Syslog** | RFC 3164 & 5424, Filter nach Severity/Quelle/Volltext, Export, Mitschnitt in Datei |
 | **DHCP / ProxyDHCP** | Pool, Option 66/67, Architektur-Erkennung (Option 93), iPXE-Chainload-Weiche (Option 77), UEFI-HTTP-Boot (Option 60 `HTTPClient`), PXE-Port 4011 |
 | **Diagnose** | Rogue-DHCP-Scan, Port-Konflikte, TFTP-Loopback-Test, Firewall-Hinweise |
-| **Leitplanken** | Auto-Shutdown-Timer, IP-/CIDR-Whitelist, kein Überschreiben vorhandener Uploads, Full-DHCP weicht bei fremdem DHCP-Server automatisch auf ProxyDHCP aus |
+| **Leitplanken** | Auto-Shutdown-Timer, IP-/CIDR-Whitelist, kein Überschreiben vorhandener Uploads, Full-DHCP läuft bei fremdem DHCP-Server für die Sitzung als ProxyDHCP; lässt sich das nicht prüfen, startet DHCP gar nicht (`rogue_guard`) |
 
-## Bauen
+## Bauen mit Cargo
 
 ```bash
 cargo build --release                       # Windows: target\release\tftp-ng.exe (statische CRT, mit Icon)
-cargo build --release --target x86_64-unknown-linux-gnu    # Linux mit GUI (benötigt nur libc + System-OpenGL)
+cargo build --release --target x86_64-unknown-linux-gnu    # Linux mit GUI
 cargo build --release --no-default-features --target x86_64-unknown-linux-musl   # Linux headless, voll statisch
 ```
 
-## Start
+Die Linux-Ziele sind bisher nur mit `cargo check` geprüft (GNU-Ziel, mit und ohne GUI), also weder
+gelinkt noch auf Linux ausgeführt; das musl-Ziel ist ungeprüft. Die GUI lädt unter Linux zur Laufzeit
+die X11- bzw. Wayland- und OpenGL-Bibliotheken des Systems.
+
+## Starten: GUI, Headless, Selbsttest
 
 ```bash
 tftp-ng                                   # GUI
 tftp-ng --headless                        # Dienste ohne GUI, bis Ctrl+C / Auto-Shutdown
-tftp-ng --headless -p pxe-install -i 192.168.10.1 -r D:\images --auto-shutdown 60
+# Profil, Interface, Root-Verzeichnis und Auto-Stopp nach 60 Minuten für diese Sitzung
+# (unter Linux brauchen die Ports 67/69 Root-Rechte oder setcap, siehe „Betrieb“):
+tftp-ng --headless -p pxe-install -i 192.168.10.1 -r /srv/tftp --auto-shutdown 60
 tftp-ng --probe                           # Selbsttest; Exit-Code 0 = OK, 1 = Warnungen, 2 = Fehler
-tftp-ng --list-profiles | --list-interfaces
+tftp-ng --list-profiles                   # Profile auflisten (legt tftp-ng.toml an, falls sie fehlt)
+tftp-ng --list-interfaces                 # IPv4-Interfaces des Systems
 ```
 
-Beim ersten Start entsteht `tftp-ng.toml` **neben der Executable** mit den Profilen
-`default`, `pxe-install`, `voip-provisioning` und `router-recovery`. Relative Pfade beziehen
-sich auf diesen Ordner – Exe, Konfiguration und Root können gemeinsam auf einen USB-Stick.
-CLI-Angaben (`-i`, `-r`, `--auto-shutdown`) überschreiben das Profil nur für die Sitzung.
+Beim ersten Start entsteht `tftp-ng.toml` neben der Executable mit den Profilen
+`default`, `pxe-install`, `voip-provisioning` und `router-recovery`. Relative Pfade in der
+Konfiguration beziehen sich auf diesen Ordner; Exe, Konfiguration und Root-Verzeichnis können so gemeinsam
+auf einen USB-Stick. Ein relatives `-r` bezieht sich dagegen auf das aktuelle Arbeitsverzeichnis.
+CLI-Angaben (`-p`, `-i`, `-r`, `--auto-shutdown`) gelten nur für die Sitzung: „Speichern“ in der GUI
+schreibt sie nicht in die Datei, solange man das jeweilige Feld nicht selbst ändert.
 
-## Konfiguration (Auszug)
+## Konfiguration in `tftp-ng.toml`
+
+Der Auszug zeigt das Profil `pxe-install` mit TFTP, HTTP, ProxyDHCP und Bootdateien je Client-Architektur:
 
 ```toml
 active_profile = "pxe-install"
@@ -60,8 +74,9 @@ port = 8080
 [profiles.pxe-install.dhcp]
 enabled = true
 mode = "proxy"                    # oder "full" (eigener Adresspool – nur in isolierten Netzen!)
-rogue_guard = true                # nur "full": antwortet beim Start ein fremder DHCP-Server,
-                                  # wird automatisch auf ProxyDHCP umgeschaltet (keine Adressvergabe)
+rogue_guard = true                # nur "full": antwortet beim Start ein fremder DHCP-Server, läuft
+                                  # DHCP als ProxyDHCP (keine Adressvergabe); scheitert die Prüfung,
+                                  # startet DHCP nicht
 
 [profiles.pxe-install.dhcp.boot]
 bios = "undionly.kpxe"            # Option 93 = 0x0000
@@ -74,36 +89,37 @@ fallback = "undionly.kpxe"
 allowed_clients = ["192.168.10.0/24"]
 ```
 
-Unbekannte Schlüssel werden abgelehnt (Tippfehler-Schutz); fehlende Werte erhalten Defaults.
+Unbekannte Schlüssel werden abgelehnt (Tippfehler-Schutz); fehlende Werte erhalten Standardwerte.
 
 ### Template-Platzhalter
 
-`{{CLIENT_IP}}`, `{{CLIENT_MAC}}` (`aa:bb:…`), `{{CLIENT_MAC_RAW}}`, `{{CLIENT_MAC_UPPER}}`,
-`{{SERVER_IP}}`, `{{FILENAME}}`, `{{TIMESTAMP}}` (RFC 3339), `{{DATE}}`. Die MAC stammt aus der
+In Vorlagen stehen diese Platzhalter zur Verfügung:
+`{{CLIENT_IP}}`, `{{CLIENT_MAC}}` (`aa:bb:…`), `{{CLIENT_MAC_RAW}}` (`aabb…`), `{{CLIENT_MAC_UPPER}}` (`AABB…`),
+`{{SERVER_IP}}`, `{{FILENAME}}`, `{{TIMESTAMP}}` (RFC 3339, lokale Zeit), `{{DATE}}` (`YYYY-MM-DD`). Die MAC stammt aus der
 DHCP-Lease-Tabelle oder wird aus dem Dateinamen gelesen.
 
-## Hinweise für den Betrieb
+## Betrieb: Ports, Firewall, Netzwerkkarten, Startzeit
 
-* **Ports < 1024 unter Linux** (69, 67, 514) benötigen Root oder
+* **Ports < 1024 unter Linux** (69, 67, 514) benötigen Root-Rechte oder
   `sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng`; alternativ Syslog auf 1514.
 * **Windows-Firewall:** `--probe` prüft, ob eine Eingangsregel existiert, und nennt den
   passenden `netsh`-Befehl.
-* **Mehrere Netzwerkkarten:** Für DHCP/ProxyDHCP ein konkretes Interface wählen – die
-  Server-Adresse (Option 54/66) wird sonst geraten.
-* **Startzeit:** tftp-NG selbst ist nach ~1 ms initialisiert und rendert den ersten Frame
-  in ~4 ms; die Erzeugung von Fenster und OpenGL-Kontext hängt vom Grafiktreiber ab
-  (Testsystem mit AMD-Treiber: ~170 ms). Mit `-v` werden die Messpunkte geloggt.
+* **Mehrere Netzwerkkarten:** Für DHCP/ProxyDHCP ein konkretes Interface wählen, sonst wird
+  die Server-Adresse (Option 54/66) geraten.
+* **Startzeit:** Auf dem Testsystem (AMD-Grafiktreiber) erscheint das Fenster nach rund 175 ms.
+  Davon braucht tftp-NG selbst ~1 ms zur Initialisierung und ~4 ms für den ersten Frame; den Rest
+  kostet das Anlegen von Fenster und OpenGL-Kontext im Grafiktreiber. Mit `-v` werden die Messpunkte geloggt.
 
-## Entwicklung
+## Tests und Codestruktur
 
 ```bash
 cargo test                        # Unit- und End-to-End-Tests (TFTP inkl. Paketverlust, HTTP, ISO, DHCP-Logik)
 cargo clippy --all-targets -- -D warnings
 ```
 
-Architektur: `src/servers/{tftp,http,syslog,dhcp}` (Dienste), `src/vfs` (Pfadschutz, ISO, Templates),
-`src/supervisor.rs` (Start/Stopp, Auto-Shutdown), `src/diag.rs` (Selbsttest), `src/gui` (egui).
+Die Dienste liegen in `src/servers/{tftp,http,syslog,dhcp}`, Pfadschutz, ISO und Templates in `src/vfs`,
+Start/Stopp und Auto-Shutdown in `src/supervisor.rs`, der Selbsttest in `src/diag.rs` und die GUI (egui) in `src/gui`.
 
 ## Lizenz
 
-Wahlweise unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE).
+tftp-NG steht wahlweise unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE).
