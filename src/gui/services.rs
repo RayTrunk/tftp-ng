@@ -35,31 +35,37 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
 fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
     let base = app.base_dir();
     let p = app.profile_mut();
-    section(ui, "TFTP-Server", |ui| {
+    section(ui, crate::tr!("TFTP-Server", "TFTP server"), |ui| {
         egui::Grid::new("tftp-grid")
             .num_columns(2)
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
-                ui.label("Aktiv");
+                ui.label(crate::tr!("Aktiv", "Enabled"));
                 ui.checkbox(&mut p.tftp.enabled, "");
                 ui.end_row();
-                ui.label("UDP-Port");
+                ui.label(crate::tr!("UDP-Port", "UDP port"));
                 ui.add(DragValue::new(&mut p.tftp.port).range(1..=65535));
                 ui.end_row();
-                ui.label("Schreiben (WRQ)");
+                ui.label(crate::tr!("Schreiben (WRQ)", "Write (WRQ)"));
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut p.tftp.allow_write, "erlauben");
+                    ui.checkbox(&mut p.tftp.allow_write, crate::tr!("erlauben", "allow"));
                     if p.tftp.allow_write {
                         ui.label(
-                            RichText::new("Uploads nur ins Upload-Jail")
-                                .small()
-                                .color(theme::YELLOW),
+                            RichText::new(crate::tr!(
+                                "Uploads nur ins Upload-Jail",
+                                "Uploads only into the upload jail"
+                            ))
+                            .small()
+                            .color(theme::YELLOW),
                         );
                     } else {
                         ui.label(
-                            RichText::new("Read-Only (sicherer Standard)")
-                                .small()
-                                .color(theme::GREEN),
+                            RichText::new(crate::tr!(
+                                "Read-Only (sicherer Standard)",
+                                "Read-only (safe default)"
+                            ))
+                            .small()
+                            .color(theme::GREEN),
                         );
                     }
                 });
@@ -74,7 +80,13 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.label("max. windowsize");
                 ui.horizontal(|ui| {
                     ui.add(DragValue::new(&mut p.tftp.max_windowsize).range(1..=1024));
-                    hint(ui, "RFC 7440 – 16 bis 64 für schnelle Boot-Images");
+                    hint(
+                        ui,
+                        crate::tr!(
+                            "RFC 7440 – 16 bis 64 für schnelle Boot-Images",
+                            "RFC 7440 – 16 to 64 for fast boot images"
+                        ),
+                    );
                 });
                 ui.end_row();
                 ui.label("Timeout / Retries");
@@ -91,10 +103,13 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                     );
                 });
                 ui.end_row();
-                ui.label("Upload-Verzeichnis");
+                ui.label(crate::tr!("Upload-Verzeichnis", "Upload directory"));
                 ui.horizontal(|ui| {
                     widgets::path_field(ui, "upload-dir", &mut p.upload_dir, 140.0);
-                    ui.checkbox(&mut p.allow_overwrite, "überschreiben");
+                    ui.checkbox(
+                        &mut p.allow_overwrite,
+                        crate::tr!("überschreiben", "overwrite"),
+                    );
                 });
                 ui.end_row();
             });
@@ -113,36 +128,46 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
 
 fn http_section(app: &mut GuiApp, ui: &mut Ui) {
     let p = app.profile_mut();
-    section(ui, "HTTP-Server (UEFI-HTTP-Boot / Provisioning)", |ui| {
-        egui::Grid::new("http-grid")
+    section(
+        ui,
+        crate::tr!(
+            "HTTP-Server (UEFI-HTTP-Boot / Provisioning)",
+            "HTTP server (UEFI HTTP boot / provisioning)"
+        ),
+        |ui| {
+            egui::Grid::new("http-grid")
             .num_columns(2)
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
-                ui.label("Aktiv");
+                ui.label(crate::tr!("Aktiv", "Enabled"));
                 ui.checkbox(&mut p.http.enabled, "");
                 ui.end_row();
-                ui.label("TCP-Port");
+                ui.label(crate::tr!("TCP-Port", "TCP port"));
                 ui.add(DragValue::new(&mut p.http.port).range(1..=65535));
                 ui.end_row();
                 ui.label("Upload (PUT/POST)");
-                ui.checkbox(&mut p.http.allow_upload, "erlauben (nur ins Upload-Jail)");
+                ui.checkbox(&mut p.http.allow_upload, crate::tr!("erlauben (nur ins Upload-Jail)", "allow (only into the upload jail)"));
                 ui.end_row();
-                ui.label("Bootmenü");
-                ui.checkbox(&mut p.http.boot_menu, "für Live-ISOs erzeugen")
-                    .on_hover_text(format!(
-                        "Fehlt {} im Root-Verzeichnis, wird ein iPXE-Menü für die eingebundenen                          Live-ISOs (Debian-Live-Aufbau) ausgeliefert. Eine eigene Datei hat Vorrang.",
+                ui.label(crate::tr!("Bootmenü", "Boot menu"));
+                ui.checkbox(&mut p.http.boot_menu, crate::tr!("für Live-ISOs erzeugen", "generate for live ISOs"))
+                    .on_hover_text(crate::trf!(
+                        "Fehlt {} im Root-Verzeichnis, wird ein iPXE-Menü für die eingebundenen                          Live-ISOs (Debian-Live-Aufbau) ausgeliefert. Eine eigene Datei hat Vorrang.", "If {} is missing from the root directory, an iPXE menu for the mounted live ISOs (Debian live layout) is served. Your own file takes precedence.",
                         p.dhcp.boot.ipxe_script
                     ));
                 ui.end_row();
-                ui.label("Eigenes Root");
+                ui.label(crate::tr!("Eigenes Root", "Custom root"));
                 widgets::opt_path_field(ui, "http-root", &mut p.http.root_dir, 220.0);
                 ui.end_row();
             });
-        hint(
-            ui,
-            "Leer = gleiches Root wie TFTP. UEFI-HTTP-Clients (Option 60 „HTTPClient“) bekommen per DHCP eine URL.",
-        );
-    });
+            hint(
+                ui,
+                crate::tr!(
+                    "Leer = gleiches Root wie TFTP. UEFI-HTTP-Clients (Option 60 „HTTPClient“) bekommen per DHCP eine URL.",
+                    "Empty = same root as TFTP. UEFI HTTP clients (option 60 “HTTPClient”) receive a URL via DHCP."
+                ),
+            );
+        },
+    );
 }
 
 fn iso_section(app: &mut GuiApp, ui: &mut Ui) {
@@ -150,127 +175,168 @@ fn iso_section(app: &mut GuiApp, ui: &mut Ui) {
     let root = app.profile().resolved_root(&base);
     let mut new_iso = std::mem::take(&mut app.new_iso);
     let p = app.profile_mut();
-    section(ui, "Virtuelle ISO-Mounts (read-only)", |ui| {
-        let mut remove = None;
-        for (i, iso) in p.iso_mounts.iter().enumerate() {
+    section(
+        ui,
+        crate::tr!(
+            "Virtuelle ISO-Mounts (read-only)",
+            "Virtual ISO mounts (read-only)"
+        ),
+        |ui| {
+            let mut remove = None;
+            for (i, iso) in p.iso_mounts.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    if ui
+                        .small_button("x")
+                        .on_hover_text(crate::tr!("Entfernen", "Remove"))
+                        .clicked()
+                    {
+                        remove = Some(i);
+                    }
+                    let name = iso
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
+                    ui.label(mono(format!("/iso/{name}/")).color(theme::ACCENT));
+                    ui.label(mono(iso.display().to_string()).color(theme::MUTED));
+                });
+            }
+            if let Some(i) = remove {
+                p.iso_mounts.remove(i);
+            }
+            if p.iso_mounts.is_empty() {
+                hint(
+                    ui,
+                    crate::tr!("Keine ISOs eingebunden.", "No ISOs mounted."),
+                );
+            }
             ui.horizontal(|ui| {
-                if ui.small_button("x").on_hover_text("Entfernen").clicked() {
-                    remove = Some(i);
+                ui.add(
+                    egui::TextEdit::singleline(&mut new_iso)
+                        .hint_text(crate::tr!("Pfad zur .iso", "Path to .iso"))
+                        .desired_width(220.0)
+                        .font(egui::TextStyle::Monospace),
+                );
+                if ui.small_button("…").clicked()
+                    && let Some(f) = rfd::FileDialog::new()
+                        .add_filter(crate::tr!("ISO-Image", "ISO image"), &["iso"])
+                        .set_directory(&root)
+                        .pick_file()
+                {
+                    new_iso = f
+                        .strip_prefix(&root)
+                        .map(PathBuf::from)
+                        .unwrap_or(f)
+                        .display()
+                        .to_string();
                 }
-                let name = iso
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                ui.label(mono(format!("/iso/{name}/")).color(theme::ACCENT));
-                ui.label(mono(iso.display().to_string()).color(theme::MUTED));
+                if ui
+                    .add_enabled(
+                        !new_iso.trim().is_empty(),
+                        egui::Button::new(crate::tr!("Hinzufügen", "Add")),
+                    )
+                    .clicked()
+                {
+                    p.iso_mounts.push(PathBuf::from(new_iso.trim()));
+                    new_iso.clear();
+                }
             });
-        }
-        if let Some(i) = remove {
-            p.iso_mounts.remove(i);
-        }
-        if p.iso_mounts.is_empty() {
-            hint(ui, "Keine ISOs eingebunden.");
-        }
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut new_iso)
-                    .hint_text("Pfad zur .iso")
-                    .desired_width(220.0)
-                    .font(egui::TextStyle::Monospace),
+            hint(
+                ui,
+                crate::tr!(
+                    "Relative Pfade beziehen sich auf das Root-Verzeichnis. Inhalt per TFTP und HTTP unter /iso/<name>/.",
+                    "Relative paths refer to the root directory. Contents are served via TFTP and HTTP under /iso/<name>/."
+                ),
             );
-            if ui.small_button("…").clicked()
-                && let Some(f) = rfd::FileDialog::new()
-                    .add_filter("ISO-Image", &["iso"])
-                    .set_directory(&root)
-                    .pick_file()
-            {
-                new_iso = f
-                    .strip_prefix(&root)
-                    .map(PathBuf::from)
-                    .unwrap_or(f)
-                    .display()
-                    .to_string();
-            }
-            if ui
-                .add_enabled(!new_iso.trim().is_empty(), egui::Button::new("Hinzufügen"))
-                .clicked()
-            {
-                p.iso_mounts.push(PathBuf::from(new_iso.trim()));
-                new_iso.clear();
-            }
-        });
-        hint(
-            ui,
-            "Relative Pfade beziehen sich auf das Root-Verzeichnis. Inhalt per TFTP und HTTP unter /iso/<name>/.",
-        );
-    });
+        },
+    );
     app.new_iso = new_iso;
 }
 
 fn template_section(app: &mut GuiApp, ui: &mut Ui) {
     let (mut pat, mut tpl) = std::mem::take(&mut app.new_rule);
     let p = app.profile_mut();
-    section(ui, "Template-Regeln (fehlende Gerätedateien)", |ui| {
-        ui.checkbox(&mut p.templates.enabled, "Templates aktiv");
-        let mut remove = None;
-        ui.horizontal(|ui| {
-            ui.add_sized(
-                [140.0, 18.0],
-                egui::Label::new(RichText::new("Muster").color(theme::MUTED)),
+    section(
+        ui,
+        crate::tr!(
+            "Template-Regeln (fehlende Gerätedateien)",
+            "Template rules (missing device files)"
+        ),
+        |ui| {
+            ui.checkbox(
+                &mut p.templates.enabled,
+                crate::tr!("Templates aktiv", "Templates enabled"),
             );
-            ui.label(RichText::new("Template-Datei (relativ zum Root)").color(theme::MUTED));
-        });
-        {
-            for (i, rule) in p.templates.rules.iter_mut().enumerate() {
+            let mut remove = None;
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [140.0, 18.0],
+                    egui::Label::new(
+                        RichText::new(crate::tr!("Muster", "Pattern")).color(theme::MUTED),
+                    ),
+                );
+                ui.label(
+                    RichText::new(crate::tr!(
+                        "Template-Datei (relativ zum Root)",
+                        "Template file (relative to root)"
+                    ))
+                    .color(theme::MUTED),
+                );
+            });
+            {
+                for (i, rule) in p.templates.rules.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        widgets::text_field(ui, &mut rule.pattern, 140.0);
+                        widgets::path_field(ui, ("tpl", i), &mut rule.template, 210.0);
+                        if ui
+                            .small_button("x")
+                            .on_hover_text(crate::tr!("Regel entfernen", "Remove rule"))
+                            .clicked()
+                        {
+                            remove = Some(i);
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
-                    widgets::text_field(ui, &mut rule.pattern, 140.0);
-                    widgets::path_field(ui, ("tpl", i), &mut rule.template, 210.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut pat)
+                            .hint_text("sep*.cnf.xml")
+                            .desired_width(140.0)
+                            .font(egui::TextStyle::Monospace),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut tpl)
+                            .hint_text("templates/default.xml")
+                            .desired_width(210.0)
+                            .font(egui::TextStyle::Monospace),
+                    );
                     if ui
-                        .small_button("x")
-                        .on_hover_text("Regel entfernen")
+                        .add_enabled(
+                            !pat.trim().is_empty() && !tpl.trim().is_empty(),
+                            egui::Button::new(crate::tr!("Hinzufügen", "Add")),
+                        )
                         .clicked()
                     {
-                        remove = Some(i);
+                        p.templates.rules.push(TemplateRule {
+                            pattern: pat.trim().into(),
+                            template: PathBuf::from(tpl.trim()),
+                        });
+                        pat.clear();
+                        tpl.clear();
                     }
                 });
             }
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut pat)
-                        .hint_text("sep*.cnf.xml")
-                        .desired_width(140.0)
-                        .font(egui::TextStyle::Monospace),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut tpl)
-                        .hint_text("templates/default.xml")
-                        .desired_width(210.0)
-                        .font(egui::TextStyle::Monospace),
-                );
-                if ui
-                    .add_enabled(
-                        !pat.trim().is_empty() && !tpl.trim().is_empty(),
-                        egui::Button::new("Hinzufügen"),
-                    )
-                    .clicked()
-                {
-                    p.templates.rules.push(TemplateRule {
-                        pattern: pat.trim().into(),
-                        template: PathBuf::from(tpl.trim()),
-                    });
-                    pat.clear();
-                    tpl.clear();
-                }
-            });
-        }
-        if let Some(i) = remove {
-            p.templates.rules.remove(i);
-        }
-        hint(
-            ui,
-            "Platzhalter: {{CLIENT_IP}} {{CLIENT_MAC}} {{CLIENT_MAC_RAW}} {{CLIENT_MAC_UPPER}} {{SERVER_IP}} {{TIMESTAMP}} {{DATE}} {{FILENAME}}",
-        );
-    });
+            if let Some(i) = remove {
+                p.templates.rules.remove(i);
+            }
+            hint(
+                ui,
+                crate::tr!(
+                    "Platzhalter: {{CLIENT_IP}} {{CLIENT_MAC}} {{CLIENT_MAC_RAW}} {{CLIENT_MAC_UPPER}} {{SERVER_IP}} {{TIMESTAMP}} {{DATE}} {{FILENAME}}",
+                    "Placeholders: {{CLIENT_IP}} {{CLIENT_MAC}} {{CLIENT_MAC_RAW}} {{CLIENT_MAC_UPPER}} {{SERVER_IP}} {{TIMESTAMP}} {{DATE}} {{FILENAME}}"
+                ),
+            );
+        },
+    );
     app.new_rule = (pat, tpl);
 }
 
@@ -284,19 +350,23 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                 .color(theme::ACCENT),
         );
         ui.label(
-            RichText::new(format!(
+            RichText::new(crate::trf!(
                 "{} gesamt, {} aktiv",
+                "{} total, {} active",
                 list.len(),
                 list.iter().filter(|t| t.result.is_none()).count()
             ))
             .color(theme::MUTED),
         );
-        if ui.small_button("Abgeschlossene entfernen").clicked() {
+        if ui
+            .small_button(crate::tr!("Abgeschlossene entfernen", "Remove finished"))
+            .clicked()
+        {
             app.sup.state.transfers.clear_finished();
         }
     });
     if list.is_empty() {
-        hint(ui, "Noch keine Transfers.");
+        hint(ui, crate::tr!("Noch keine Transfers.", "No transfers yet."));
         return;
     }
     TableBuilder::new(ui)
@@ -316,12 +386,12 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
         .header(22.0, |mut h| {
             for t in [
                 "Start",
-                "Dienst",
+                crate::tr!("Dienst", "Service"),
                 "",
                 "Client",
-                "Datei",
-                "Fortschritt",
-                "Übertragen",
+                crate::tr!("Datei", "File"),
+                crate::tr!("Fortschritt", "Progress"),
+                crate::tr!("Übertragen", "Transferred"),
                 "Rate",
                 "Status",
             ] {
@@ -341,8 +411,17 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                 });
                 row.col(|ui| {
                     let (arrow, tip) = match t.direction {
-                        Direction::Download => ("DL", "Download (Server an Client)"),
-                        Direction::Upload => ("UL", "Upload (Client an Server)"),
+                        Direction::Download => (
+                            "DL",
+                            crate::tr!(
+                                "Download (Server an Client)",
+                                "Download (server to client)"
+                            ),
+                        ),
+                        Direction::Upload => (
+                            "UL",
+                            crate::tr!("Upload (Client an Server)", "Upload (client to server)"),
+                        ),
                     };
                     ui.label(mono(arrow)).on_hover_text(tip);
                 });
@@ -372,12 +451,18 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                 });
                 row.col(|ui| match &t.result {
                     None => {
-                        ui.label(RichText::new("läuft").color(theme::ACCENT));
+                        ui.label(
+                            RichText::new(crate::tr!("läuft", "running")).color(theme::ACCENT),
+                        );
                     }
                     Some(Ok(())) => {
                         ui.label(
-                            RichText::new(format!("fertig ({:.1} s)", t.elapsed.as_secs_f64()))
-                                .color(theme::GREEN),
+                            RichText::new(crate::trf!(
+                                "fertig ({:.1} s)",
+                                "done ({:.1} s)",
+                                t.elapsed.as_secs_f64()
+                            ))
+                            .color(theme::GREEN),
                         );
                     }
                     Some(Err(e)) => {

@@ -32,18 +32,18 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             }
         }
         ui.separator();
-        ui.label("Suche");
+        ui.label(crate::tr!("Suche", "Search"));
         ui.add(
             egui::TextEdit::singleline(&mut app.log_search)
-                .hint_text("Volltext")
+                .hint_text(crate::tr!("Volltext", "Full text"))
                 .desired_width(200.0),
         );
-        ui.checkbox(&mut app.log_follow, "Mitlaufen");
-        if ui.button("Leeren").clicked() {
+        ui.checkbox(&mut app.log_follow, crate::tr!("Mitlaufen", "Follow"));
+        if ui.button(crate::tr!("Leeren", "Clear")).clicked() {
             app.logs.clear();
             app.sup.logs.clear();
         }
-        if ui.button("Exportieren…").clicked() {
+        if ui.button(crate::tr!("Exportieren…", "Export…")).clicked() {
             export(app);
         }
     });
@@ -57,29 +57,33 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
         };
         stat(
             ui,
-            "Aktive Transfers",
+            crate::tr!("Aktive Transfers", "Active transfers"),
             app.sup.state.transfers.active_count().to_string(),
         );
         stat(
             ui,
-            "DHCP/PXE-Clients",
+            crate::tr!("DHCP/PXE-Clients", "DHCP/PXE clients"),
             app.sup.state.clients.snapshot().len().to_string(),
         );
         stat(
             ui,
-            "Syslog-Meldungen",
+            crate::tr!("Syslog-Meldungen", "Syslog messages"),
             app.sup.state.syslog.len().to_string(),
         );
-        stat(ui, "Log-Einträge", app.logs.len().to_string());
         stat(
             ui,
-            "Auto-Stopp",
+            crate::tr!("Log-Einträge", "Log entries"),
+            app.logs.len().to_string(),
+        );
+        stat(
+            ui,
+            crate::tr!("Auto-Stopp", "Auto-stop"),
             app.sup
                 .remaining()
                 .map(format_remaining)
                 .unwrap_or_else(|| {
                     if app.sup.is_running() {
-                        "aus".into()
+                        crate::tr!("aus", "off").into()
                     } else {
                         "–".into()
                     }
@@ -101,7 +105,10 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
     if app.logs.is_empty() {
         hint(
             ui,
-            "Noch keine Meldungen. Dienste über „Dienste starten“ aktivieren.",
+            crate::tr!(
+                "Noch keine Meldungen. Dienste über „Dienste starten“ aktivieren.",
+                "No messages yet. Enable services via “Start services”."
+            ),
         );
     }
 
@@ -153,7 +160,7 @@ fn export(app: &mut GuiApp) {
             "tftp-ng-{}.log",
             chrono::Local::now().format("%Y%m%d-%H%M%S")
         ))
-        .add_filter("Logdatei", &["log", "txt"])
+        .add_filter(crate::tr!("Logdatei", "Log file"), &["log", "txt"])
         .save_file()
     else {
         return;
@@ -173,7 +180,13 @@ fn export(app: &mut GuiApp) {
         f.flush()
     })();
     match result {
-        Ok(()) => app.set_status(format!("Log exportiert: {}", path.display()), false),
-        Err(e) => app.set_status(format!("Export fehlgeschlagen: {e}"), true),
+        Ok(()) => app.set_status(
+            crate::trf!("Log exportiert: {}", "Log exported: {}", path.display()),
+            false,
+        ),
+        Err(e) => app.set_status(
+            crate::trf!("Export fehlgeschlagen: {e}", "Export failed: {e}"),
+            true,
+        ),
     }
 }

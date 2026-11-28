@@ -27,14 +27,23 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
     {
         let p = &mut app.profile_mut().syslog;
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut p.enabled, "Syslog-Server aktiv");
-            ui.label("UDP-Port");
+            ui.checkbox(
+                &mut p.enabled,
+                crate::tr!("Syslog-Server aktiv", "Syslog server enabled"),
+            );
+            ui.label(crate::tr!("UDP-Port", "UDP port"));
             ui.add(DragValue::new(&mut p.port).range(1..=65535));
             if p.port == 514 && cfg!(unix) {
-                hint(ui, "(Port < 1024 benötigt Root – alternativ 1514)");
+                hint(
+                    ui,
+                    crate::tr!(
+                        "(Port < 1024 benötigt Root – alternativ 1514)",
+                        "(port < 1024 requires root – use 1514 instead)"
+                    ),
+                );
             }
             ui.separator();
-            ui.label("Mitschnitt in Datei");
+            ui.label(crate::tr!("Mitschnitt in Datei", "Record to file"));
             widgets::opt_path_field(ui, "syslog-file", &mut p.save_file, 220.0);
         });
     }
@@ -62,25 +71,25 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             }
         }
         ui.separator();
-        ui.label("Quelle");
+        ui.label(crate::tr!("Quelle", "Source"));
         ui.add(
             egui::TextEdit::singleline(&mut app.syslog_source)
                 .hint_text("IP")
                 .desired_width(110.0)
                 .font(egui::TextStyle::Monospace),
         );
-        ui.label("Suche");
+        ui.label(crate::tr!("Suche", "Search"));
         ui.add(
             egui::TextEdit::singleline(&mut app.syslog_search)
-                .hint_text("Volltext")
+                .hint_text(crate::tr!("Volltext", "Full text"))
                 .desired_width(200.0),
         );
-        ui.checkbox(&mut app.syslog_follow, "Mitlaufen");
-        if ui.button("Leeren").clicked() {
+        ui.checkbox(&mut app.syslog_follow, crate::tr!("Mitlaufen", "Follow"));
+        if ui.button(crate::tr!("Leeren", "Clear")).clicked() {
             app.syslog.clear();
             app.sup.state.syslog.clear();
         }
-        if ui.button("Exportieren…").clicked() {
+        if ui.button(crate::tr!("Exportieren…", "Export…")).clicked() {
             export(app);
         }
     });
@@ -106,12 +115,23 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
         })
         .collect();
     ui.label(
-        RichText::new(format!("{} von {} Meldungen", rows.len(), app.syslog.len()))
-            .small()
-            .color(theme::MUTED),
+        RichText::new(crate::trf!(
+            "{} von {} Meldungen",
+            "{} of {} messages",
+            rows.len(),
+            app.syslog.len()
+        ))
+        .small()
+        .color(theme::MUTED),
     );
     if app.syslog.is_empty() {
-        hint(ui, "Noch keine Syslog-Meldungen empfangen.");
+        hint(
+            ui,
+            crate::tr!(
+                "Noch keine Syslog-Meldungen empfangen.",
+                "No syslog messages received yet."
+            ),
+        );
         return;
     }
 
@@ -130,7 +150,13 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
         .column(Column::remainder().clip(true))
         .header(22.0, |mut h| {
             for t in [
-                "Zeit", "Quelle", "Facility", "Severity", "Host", "App", "Meldung",
+                crate::tr!("Zeit", "Time"),
+                crate::tr!("Quelle", "Source"),
+                "Facility",
+                "Severity",
+                "Host",
+                "App",
+                crate::tr!("Meldung", "Message"),
             ] {
                 h.col(|ui| {
                     ui.label(RichText::new(t).strong().color(theme::MUTED));
@@ -144,11 +170,10 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                 let color = severity_color(p.severity.class());
                 row.col(|ui| {
                     ui.label(mono(fmt_time(m.received)).color(theme::MUTED))
-                        .on_hover_text(
-                            p.timestamp
-                                .as_deref()
-                                .unwrap_or("kein Absender-Zeitstempel"),
-                        );
+                        .on_hover_text(p.timestamp.as_deref().unwrap_or(crate::tr!(
+                            "kein Absender-Zeitstempel",
+                            "no sender timestamp"
+                        )));
                 });
                 row.col(|ui| {
                     ui.label(mono(m.source.to_string()));
@@ -186,13 +211,17 @@ fn export(app: &mut GuiApp) {
     };
     match syslog::export(&app.syslog, &path) {
         Ok(()) => app.set_status(
-            format!(
+            crate::trf!(
                 "{} Syslog-Meldungen exportiert: {}",
+                "{} syslog messages exported: {}",
                 app.syslog.len(),
                 path.display()
             ),
             false,
         ),
-        Err(e) => app.set_status(format!("Export fehlgeschlagen: {e}"), true),
+        Err(e) => app.set_status(
+            crate::trf!("Export fehlgeschlagen: {e}", "Export failed: {e}"),
+            true,
+        ),
     }
 }

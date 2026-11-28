@@ -64,11 +64,11 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
-            Tab::Dashboard => "Dashboard / Live-Log",
+            Tab::Dashboard => crate::tr!("Dashboard / Live-Log", "Dashboard / Live log"),
             Tab::Services => "TFTP & HTTP",
             Tab::Dhcp => "DHCP / PXE",
             Tab::Syslog => "Syslog",
-            Tab::Diag => "Diagnose & Sicherheit",
+            Tab::Diag => crate::tr!("Diagnose & Sicherheit", "Diagnostics & Security"),
         }
     }
 }
@@ -132,7 +132,7 @@ pub fn run(init: GuiInit) -> anyhow::Result<()> {
     if let Some(icon) = theme::icon_data(64) {
         viewport = viewport.with_icon(icon);
     }
-    tracing::debug!(target: "core", "Initialisierung abgeschlossen nach {} ms, erzeuge Fenster", init.started.elapsed().as_millis());
+    tracing::debug!(target: "core", "{}", crate::trf!("Initialisierung abgeschlossen nach {} ms, erzeuge Fenster", "Initialization finished after {} ms, creating window", init.started.elapsed().as_millis()));
     let options = eframe::NativeOptions {
         viewport,
         ..Default::default()
@@ -142,12 +142,20 @@ pub fn run(init: GuiInit) -> anyhow::Result<()> {
         options,
         Box::new(move |cc| Ok(Box::new(GuiApp::new(cc, init)))),
     )
-    .map_err(|e| anyhow!("GUI konnte nicht gestartet werden: {e}. Mit --headless starten?"))
+    .map_err(|e| {
+        anyhow!(
+            "{}",
+            crate::trf!(
+                "GUI konnte nicht gestartet werden: {e}. Mit --headless starten?",
+                "Could not start the GUI: {e}. Try --headless?"
+            )
+        )
+    })
 }
 
 impl GuiApp {
     fn new(cc: &eframe::CreationContext<'_>, init: GuiInit) -> Self {
-        tracing::debug!(target: "core", "Fenster/GL bereit nach {} ms", init.started.elapsed().as_millis());
+        tracing::debug!(target: "core", "{}", crate::trf!("Fenster/GL bereit nach {} ms", "Window/GL ready after {} ms", init.started.elapsed().as_millis()));
         theme::apply(&cc.egui_ctx);
         let saved = init.config.clone();
         #[allow(unused_mut)]
@@ -263,7 +271,13 @@ impl GuiApp {
 
         if self.sup.poll() {
             self.running_profile = None;
-            self.set_status("Auto-Shutdown: alle Dienste wurden beendet", false);
+            self.set_status(
+                crate::tr!(
+                    "Auto-Shutdown: alle Dienste wurden beendet",
+                    "Auto-shutdown: all services were stopped"
+                ),
+                false,
+            );
         }
         if let Some(rx) = self.diag_rx.as_mut()
             && let Ok(report) = rx.try_recv()
@@ -284,12 +298,18 @@ impl GuiApp {
                 self.dhcp_fallback = report.dhcp_proxy_fallback;
                 self.running_profile = Some((rc.profile_name.clone(), rc.profile));
                 if report.started.is_empty() && report.failed.is_empty() {
-                    self.set_status("Im Profil ist kein Dienst aktiviert", true);
+                    self.set_status(
+                        crate::tr!(
+                            "Im Profil ist kein Dienst aktiviert",
+                            "No service is enabled in this profile"
+                        ),
+                        true,
+                    );
                     self.sup.stop();
                     self.running_profile = None;
                 } else if report.failed.is_empty() {
                     let names: Vec<_> = report.started.iter().map(|(k, _)| k.label()).collect();
-                    let mut msg = format!("Gestartet: {}", names.join(", "));
+                    let mut msg = crate::trf!("Gestartet: {}", "Started: {}", names.join(", "));
                     for w in &report.warnings {
                         msg.push_str(" – ");
                         msg.push_str(w);
@@ -301,10 +321,20 @@ impl GuiApp {
                         .iter()
                         .map(|(k, e)| format!("{k}: {e}"))
                         .collect();
-                    self.set_status(format!("Fehler beim Start – {}", errs.join(" | ")), true);
+                    self.set_status(
+                        crate::trf!(
+                            "Fehler beim Start – {}",
+                            "Error on start – {}",
+                            errs.join(" | ")
+                        ),
+                        true,
+                    );
                 }
             }
-            Err(e) => self.set_status(format!("Start fehlgeschlagen: {e:#}"), true),
+            Err(e) => self.set_status(
+                crate::trf!("Start fehlgeschlagen: {e:#}", "Start failed: {e:#}"),
+                true,
+            ),
         }
     }
 
@@ -312,13 +342,19 @@ impl GuiApp {
         self.sup.stop();
         self.running_profile = None;
         self.dhcp_fallback = false;
-        self.set_status("Alle Dienste gestoppt", false);
+        self.set_status(
+            crate::tr!("Alle Dienste gestoppt", "All services stopped"),
+            false,
+        );
     }
 
     fn save(&mut self) {
         self.config.active_profile = self.selected.clone();
         if let Err(e) = self.config.validate() {
-            self.set_status(format!("Nicht gespeichert: {e:#}"), true);
+            self.set_status(
+                crate::trf!("Nicht gespeichert: {e:#}", "Not saved: {e:#}"),
+                true,
+            );
             return;
         }
         let mut to_save = self.config.clone();
@@ -329,11 +365,14 @@ impl GuiApp {
             Ok(()) => {
                 self.saved = self.config.clone();
                 self.set_status(
-                    format!("Gespeichert: {}", self.config_path.display()),
+                    crate::trf!("Gespeichert: {}", "Saved: {}", self.config_path.display()),
                     false,
                 );
             }
-            Err(e) => self.set_status(format!("Speichern fehlgeschlagen: {e:#}"), true),
+            Err(e) => self.set_status(
+                crate::trf!("Speichern fehlgeschlagen: {e:#}", "Save failed: {e:#}"),
+                true,
+            ),
         }
     }
 
@@ -380,9 +419,15 @@ impl GuiApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let running = self.sup.is_running();
                 let (label, fill) = if running {
-                    ("Dienste stoppen", theme::RED_DARK)
+                    (
+                        crate::tr!("Dienste stoppen", "Stop services"),
+                        theme::RED_DARK,
+                    )
                 } else {
-                    ("Dienste starten", theme::GREEN_DARK)
+                    (
+                        crate::tr!("Dienste starten", "Start services"),
+                        theme::GREEN_DARK,
+                    )
                 };
                 let btn = Button::new(RichText::new(label).strong().size(15.0).color(theme::WHITE))
                     .fill(fill)
@@ -397,9 +442,13 @@ impl GuiApp {
                         theme::MUTED
                     };
                     ui.label(
-                        RichText::new(format!("Auto-Stopp in {}", format_remaining(rem)))
-                            .monospace()
-                            .color(color),
+                        RichText::new(crate::trf!(
+                            "Auto-Stopp in {}",
+                            "Auto-stop in {}",
+                            format_remaining(rem)
+                        ))
+                        .monospace()
+                        .color(color),
                     );
                 }
             });
@@ -408,7 +457,7 @@ impl GuiApp {
 
         // Zeile 2: Profil und Interface
         ui.horizontal(|ui| {
-            ui.label("Profil");
+            ui.label(crate::tr!("Profil", "Profile"));
             let before = self.selected.clone();
             egui::ComboBox::from_id_salt("profile")
                 .width(170.0)
@@ -425,8 +474,11 @@ impl GuiApp {
             self.profile_menu(ui);
             let dirty = self.is_dirty();
             if ui
-                .add_enabled(dirty, Button::new("Speichern"))
-                .on_hover_text("Alle Profile in tftp-ng.toml speichern")
+                .add_enabled(dirty, Button::new(crate::tr!("Speichern", "Save")))
+                .on_hover_text(crate::tr!(
+                    "Alle Profile in tftp-ng.toml speichern",
+                    "Save all profiles to tftp-ng.toml"
+                ))
                 .clicked()
             {
                 self.save();
@@ -436,13 +488,15 @@ impl GuiApp {
             ui.label("Interface");
             let current = self.profile().interface;
             let text = if current.is_unspecified() {
-                "0.0.0.0 – alle Interfaces".to_string()
+                crate::tr!("0.0.0.0 – alle Interfaces", "0.0.0.0 – all interfaces").to_string()
             } else {
                 self.interfaces
                     .iter()
                     .find(|i| i.addr == current)
                     .map(|i| format!("{} – {}", i.addr, i.name))
-                    .unwrap_or_else(|| format!("{current} (nicht vorhanden!)"))
+                    .unwrap_or_else(|| {
+                        crate::trf!("{current} (nicht vorhanden!)", "{current} (not present!)")
+                    })
             };
             let mut chosen = current;
             egui::ComboBox::from_id_salt("iface")
@@ -452,7 +506,10 @@ impl GuiApp {
                     ui.selectable_value(
                         &mut chosen,
                         std::net::Ipv4Addr::UNSPECIFIED,
-                        mono("0.0.0.0 – alle Interfaces"),
+                        mono(crate::tr!(
+                            "0.0.0.0 – alle Interfaces",
+                            "0.0.0.0 – all interfaces"
+                        )),
                     );
                     for i in &self.interfaces {
                         ui.selectable_value(&mut chosen, i.addr, mono(i.to_string()));
@@ -462,8 +519,8 @@ impl GuiApp {
                 self.profile_mut().interface = chosen;
             }
             if ui
-                .small_button("Neu einlesen")
-                .on_hover_text("Interfaces neu einlesen")
+                .small_button(crate::tr!("Neu einlesen", "Refresh"))
+                .on_hover_text(crate::tr!("Interfaces neu einlesen", "Rescan interfaces"))
                 .clicked()
             {
                 self.interfaces = net::list_ipv4_interfaces().unwrap_or_default();
@@ -480,7 +537,7 @@ impl GuiApp {
             }
             if ui
                 .small_button("…")
-                .on_hover_text("Verzeichnis wählen")
+                .on_hover_text(crate::tr!("Verzeichnis wählen", "Choose directory"))
                 .clicked()
             {
                 let start = self.profile().resolved_root(&base);
@@ -494,24 +551,24 @@ impl GuiApp {
                 }
             }
             if ui
-                .small_button("Öffnen")
-                .on_hover_text("Im Dateimanager öffnen")
+                .small_button(crate::tr!("Öffnen", "Open"))
+                .on_hover_text(crate::tr!("Im Dateimanager öffnen", "Open in file manager"))
                 .clicked()
             {
                 let dir = self.profile().resolved_root(&base);
                 let res =
                     std::fs::create_dir_all(&dir).and_then(|_| widgets::open_in_file_manager(&dir));
                 if let Err(e) = res {
-                    self.set_status(format!("Dateimanager: {e}"), true);
+                    self.set_status(crate::trf!("Dateimanager: {e}", "File manager: {e}"), true);
                 }
             }
             ui.separator();
 
-            ui.label("Auto-Stopp");
+            ui.label(crate::tr!("Auto-Stopp", "Auto-stop"));
             let mut minutes = self.profile().auto_shutdown_minutes;
             let label = |m: u32| {
                 if m == 0 {
-                    "Aus".to_string()
+                    crate::tr!("Aus", "Off").to_string()
                 } else {
                     format!("{m} min")
                 }
@@ -550,16 +607,16 @@ impl GuiApp {
     }
 
     fn profile_menu(&mut self, ui: &mut Ui) {
-        ui.menu_button("Verwalten…", |ui| {
+        ui.menu_button(crate::tr!("Verwalten…", "Manage…"), |ui| {
             ui.set_min_width(280.0);
-            ui.label(RichText::new("Profil verwalten").strong());
+            ui.label(RichText::new(crate::tr!("Profil verwalten", "Manage profile")).strong());
             ui.horizontal(|ui| {
                 ui.label("Name");
                 widgets::text_field(ui, &mut self.rename_buf, 160.0);
             });
             let mut desc = self.profile().description.clone();
             ui.horizontal(|ui| {
-                ui.label("Beschreibung");
+                ui.label(crate::tr!("Beschreibung", "Description"));
                 if widgets::text_field(ui, &mut desc, 200.0) {
                     self.profile_mut().description = desc;
                 }
@@ -569,7 +626,10 @@ impl GuiApp {
             ui.horizontal(|ui| {
                 let taken = self.config.profiles.contains_key(&name);
                 if ui
-                    .add_enabled(valid && !taken, Button::new("Umbenennen"))
+                    .add_enabled(
+                        valid && !taken,
+                        Button::new(crate::tr!("Umbenennen", "Rename")),
+                    )
                     .clicked()
                 {
                     if let Some(p) = self.config.profiles.remove(&self.selected) {
@@ -582,7 +642,10 @@ impl GuiApp {
                     ui.close();
                 }
                 if ui
-                    .add_enabled(valid && !taken, Button::new("Als Kopie anlegen"))
+                    .add_enabled(
+                        valid && !taken,
+                        Button::new(crate::tr!("Als Kopie anlegen", "Create as copy")),
+                    )
                     .clicked()
                 {
                     let copy = self.profile().clone();
@@ -594,7 +657,9 @@ impl GuiApp {
                 if ui
                     .add_enabled(
                         can_delete,
-                        Button::new(RichText::new("Löschen").color(theme::RED)),
+                        Button::new(
+                            RichText::new(crate::tr!("Löschen", "Delete")).color(theme::RED),
+                        ),
                     )
                     .clicked()
                 {
@@ -619,7 +684,10 @@ impl GuiApp {
             });
             hint(
                 ui,
-                "Änderungen werden erst mit „Speichern“ in die Datei geschrieben.",
+                crate::tr!(
+                    "Änderungen werden erst mit „Speichern“ in die Datei geschrieben.",
+                    "Changes are written to the file only when you click “Save”."
+                ),
             );
         });
     }
@@ -635,12 +703,24 @@ impl GuiApp {
         for (kind, on) in enabled {
             let status = self.sup.state.status(kind);
             let (filled, color, tip) = match &status {
-                ServiceStatus::Running(addr) => (true, theme::GREEN, format!("läuft: {addr}")),
-                ServiceStatus::Failed(e) => (true, theme::RED, format!("Fehler: {e}")),
-                ServiceStatus::Stopped if on => {
-                    (false, theme::MUTED, "aktiviert, gestoppt".to_string())
+                ServiceStatus::Running(addr) => (
+                    true,
+                    theme::GREEN,
+                    crate::trf!("läuft: {addr}", "running: {addr}"),
+                ),
+                ServiceStatus::Failed(e) => {
+                    (true, theme::RED, crate::trf!("Fehler: {e}", "Error: {e}"))
                 }
-                ServiceStatus::Stopped => (false, theme::DIM, "im Profil deaktiviert".to_string()),
+                ServiceStatus::Stopped if on => (
+                    false,
+                    theme::MUTED,
+                    crate::tr!("aktiviert, gestoppt", "enabled, stopped").to_string(),
+                ),
+                ServiceStatus::Stopped => (
+                    false,
+                    theme::DIM,
+                    crate::tr!("im Profil deaktiviert", "disabled in profile").to_string(),
+                ),
             };
             let text_color = if on || matches!(status, ServiceStatus::Running(_)) {
                 theme::TEXT
@@ -671,7 +751,7 @@ impl GuiApp {
                 .on_hover_text(self.config_path.display().to_string());
             if self.is_dirty() {
                 ui.label(
-                    RichText::new("ungespeicherte Änderungen")
+                    RichText::new(crate::tr!("ungespeicherte Änderungen", "unsaved changes"))
                         .small()
                         .color(theme::YELLOW),
                 );
@@ -681,8 +761,9 @@ impl GuiApp {
                 && self.sup.is_running()
             {
                 ui.label(
-                    RichText::new(format!(
-                        "läuft mit Profil '{name}' – Änderungen gelten nach Neustart"
+                    RichText::new(crate::trf!(
+                        "läuft mit Profil '{name}' – Änderungen gelten nach Neustart",
+                        "running with profile '{name}' – changes apply after restart"
                     ))
                     .small()
                     .color(theme::YELLOW),
@@ -710,7 +791,7 @@ impl eframe::App for GuiApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.pump();
         if let Some(t) = self.started.take() {
-            tracing::info!(target: "core", "GUI bereit nach {} ms", t.elapsed().as_millis());
+            tracing::info!(target: "core", "{}", crate::trf!("GUI bereit nach {} ms", "GUI ready after {} ms", t.elapsed().as_millis()));
         }
 
         egui::Panel::top("top")

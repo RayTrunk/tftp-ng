@@ -22,8 +22,8 @@ fn level_label(l: Level) -> &'static str {
     match l {
         Level::Ok => "OK",
         Level::Info => "Info",
-        Level::Warn => "Warnung",
-        Level::Error => "Fehler",
+        Level::Warn => crate::tr!("Warnung", "Warning"),
+        Level::Error => crate::tr!("Fehler", "Error"),
     }
 }
 
@@ -35,21 +35,27 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
 }
 
 fn self_check(app: &mut GuiApp, ui: &mut Ui) {
-    section(ui, "Netzwerk-Self-Check", |ui| {
-        hint(
-            ui,
-            "Rogue-DHCP-Scan (sendet ein DHCPDISCOVER), Port-Konflikte, TFTP-Loopback-Test und Firewall-Freigaben.",
-        );
-        ui.horizontal(|ui| {
+    section(
+        ui,
+        crate::tr!("Netzwerk-Self-Check", "Network self-check"),
+        |ui| {
+            hint(
+                ui,
+                crate::tr!(
+                    "Rogue-DHCP-Scan (sendet ein DHCPDISCOVER), Port-Konflikte, TFTP-Loopback-Test und Firewall-Freigaben.",
+                    "Rogue DHCP scan (sends a DHCPDISCOVER), port conflicts, TFTP loopback test and firewall rules."
+                ),
+            );
+            ui.horizontal(|ui| {
             let running = app.diag_rx.is_some();
-            if ui.add_enabled(!running, egui::Button::new(RichText::new("Self-Check starten").strong())).clicked() {
+            if ui.add_enabled(!running, egui::Button::new(RichText::new(crate::tr!("Self-Check starten", "Start self-check")).strong())).clicked() {
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 let profile = app.profile().clone();
                 let own = app.sup.own_ports();
                 let ctx = ui.ctx().clone();
                 app.sup.runtime().spawn(async move {
                     let report = diag::run_probe(&profile, &own).await;
-                    tracing::info!(target: "diag", "Self-Check abgeschlossen: {} Prüfungen", report.checks.len());
+                    tracing::info!(target: "diag", "{}", crate::trf!("Self-Check abgeschlossen: {} Prüfungen", "Self-check finished: {} checks", report.checks.len()));
                     let _ = tx.send(report);
                     ctx.request_repaint();
                 });
@@ -59,41 +65,44 @@ fn self_check(app: &mut GuiApp, ui: &mut Ui) {
             if running {
                 ui.spinner();
                 let secs = app.diag_started.map(|s| s.elapsed().as_secs()).unwrap_or(0);
-                ui.label(RichText::new(format!("läuft … {secs} s")).color(theme::MUTED));
+                ui.label(RichText::new(crate::trf!("läuft … {secs} s", "running … {secs} s")).color(theme::MUTED));
             }
         });
-        ui.add_space(6.0);
-        let Some(report) = &app.diag_report else {
-            hint(ui, "Noch kein Ergebnis.");
-            return;
-        };
-        egui::ScrollArea::vertical()
-            .id_salt("diag-results")
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for c in &report.checks {
-                    ui.horizontal_top(|ui| {
-                        widgets::dot(ui, level_color(c.level), true)
-                            .on_hover_text(level_label(c.level));
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&c.title).color(level_color(c.level)).strong());
-                            if !c.detail.is_empty() {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&c.detail)
-                                            .monospace()
-                                            .small()
-                                            .color(theme::MUTED),
-                                    )
-                                    .selectable(true),
+            ui.add_space(6.0);
+            let Some(report) = &app.diag_report else {
+                hint(ui, crate::tr!("Noch kein Ergebnis.", "No result yet."));
+                return;
+            };
+            egui::ScrollArea::vertical()
+                .id_salt("diag-results")
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for c in &report.checks {
+                        ui.horizontal_top(|ui| {
+                            widgets::dot(ui, level_color(c.level), true)
+                                .on_hover_text(level_label(c.level));
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(&c.title).color(level_color(c.level)).strong(),
                                 );
-                            }
+                                if !c.detail.is_empty() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&c.detail)
+                                                .monospace()
+                                                .small()
+                                                .color(theme::MUTED),
+                                        )
+                                        .selectable(true),
+                                    );
+                                }
+                            });
                         });
-                    });
-                    ui.add_space(4.0);
-                }
-            });
-    });
+                        ui.add_space(4.0);
+                    }
+                });
+        },
+    );
 }
 
 fn parse_whitelist(text: &str) -> Result<Vec<IpNet>, String> {
@@ -103,7 +112,7 @@ fn parse_whitelist(text: &str) -> Result<Vec<IpNet>, String> {
         .map(|l| {
             l.parse::<IpNet>()
                 .or_else(|_| l.parse::<std::net::IpAddr>().map(IpNet::from))
-                .map_err(|_| format!("ungültig: {l}"))
+                .map_err(|_| crate::trf!("ungültig: {l}", "invalid: {l}"))
         })
         .collect()
 }
@@ -121,109 +130,165 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
             .collect::<String>();
     }
     let mut buf = std::mem::take(&mut app.whitelist_buf);
-    section(ui, "Client-Filter / Subnetz-Lock", |ui| {
-        hint(
-            ui,
-            "Eine IP oder ein CIDR-Netz pro Zeile (z. B. 192.168.10.0/24). Leer = alle Clients erlaubt. Gilt für TFTP, HTTP und Syslog (DHCP-Clients haben beim Booten noch keine IP).",
-        );
-        let resp = ui.add(
-            egui::TextEdit::multiline(&mut buf)
-                .font(egui::TextStyle::Monospace)
-                .desired_rows(6)
-                .desired_width(f32::INFINITY)
-                .hint_text("192.168.10.0/24\n10.0.0.5"),
-        );
-        match parse_whitelist(&buf) {
-            Ok(list) => {
-                if resp.changed() {
-                    app.profile_mut().security.allowed_clients = list.clone();
+    section(
+        ui,
+        crate::tr!(
+            "Client-Filter / Subnetz-Lock",
+            "Client filter / subnet lock"
+        ),
+        |ui| {
+            hint(
+                ui,
+                crate::tr!(
+                    "Eine IP oder ein CIDR-Netz pro Zeile (z. B. 192.168.10.0/24). Leer = alle Clients erlaubt. Gilt für TFTP, HTTP und Syslog (DHCP-Clients haben beim Booten noch keine IP).",
+                    "One IP or CIDR network per line (e.g. 192.168.10.0/24). Empty = all clients allowed. Applies to TFTP, HTTP and Syslog (DHCP clients have no IP yet while booting)."
+                ),
+            );
+            let resp = ui.add(
+                egui::TextEdit::multiline(&mut buf)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_rows(6)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("192.168.10.0/24\n10.0.0.5"),
+            );
+            match parse_whitelist(&buf) {
+                Ok(list) => {
+                    if resp.changed() {
+                        app.profile_mut().security.allowed_clients = list.clone();
+                    }
+                    if list.is_empty() {
+                        ui.label(
+                            RichText::new(crate::tr!(
+                                "Keine Einschränkung aktiv",
+                                "No restriction active"
+                            ))
+                            .color(theme::YELLOW),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(crate::trf!(
+                                "{} Einträge – nur diese Clients werden bedient",
+                                "{} entries – only these clients are served",
+                                list.len()
+                            ))
+                            .color(theme::GREEN),
+                        );
+                    }
                 }
-                if list.is_empty() {
-                    ui.label(RichText::new("Keine Einschränkung aktiv").color(theme::YELLOW));
-                } else {
+                Err(e) => {
                     ui.label(
-                        RichText::new(format!(
-                            "{} Einträge – nur diese Clients werden bedient",
-                            list.len()
+                        RichText::new(crate::trf!(
+                            "{e} – Änderung nicht übernommen",
+                            "{e} – change not applied"
                         ))
-                        .color(theme::GREEN),
+                        .color(theme::RED),
                     );
                 }
             }
-            Err(e) => {
-                ui.label(
-                    RichText::new(format!("{e} – Änderung nicht übernommen")).color(theme::RED),
-                );
-            }
-        }
-    });
+        },
+    );
     app.whitelist_buf = buf;
     ui.add_space(8.0);
 
     let minutes = app.profile().auto_shutdown_minutes;
-    section(ui, "Sicherheits-Leitplanken", |ui| {
-        let row = |ui: &mut Ui, ok: bool, text: String| {
-            ui.horizontal(|ui| {
-                widgets::dot(ui, if ok { theme::GREEN } else { theme::YELLOW }, true);
-                ui.label(text);
-            });
-        };
-        let p = app.profile();
-        row(
-            ui,
-            minutes > 0,
-            if minutes > 0 {
-                format!("Auto-Shutdown nach {minutes} Minuten")
-            } else {
-                "Auto-Shutdown aus (oben unter „Auto-Stopp“ setzen)".into()
-            },
-        );
-        row(
-            ui,
-            !p.tftp.allow_write,
-            if p.tftp.allow_write {
-                "TFTP-Upload erlaubt (nur ins Upload-Jail)".into()
-            } else {
-                "TFTP read-only".into()
-            },
-        );
-        row(
-            ui,
-            !p.http.allow_upload,
-            if p.http.allow_upload {
-                "HTTP-Upload erlaubt (nur ins Upload-Jail)".into()
-            } else {
-                "HTTP-Upload deaktiviert".into()
-            },
-        );
-        row(
-            ui,
-            !p.allow_overwrite,
-            if p.allow_overwrite {
-                "Uploads dürfen Dateien überschreiben".into()
-            } else {
-                "Kein Überschreiben vorhandener Uploads".into()
-            },
-        );
-        row(
-            ui,
-            !(p.dhcp.enabled && p.dhcp.mode == crate::config::DhcpMode::Full),
-            if p.dhcp.enabled && p.dhcp.mode == crate::config::DhcpMode::Full {
-                "Voller DHCP-Server aktiv – nur in isolierten Netzen!".into()
-            } else {
-                "Kein eigener DHCP-Adresspool aktiv".into()
-            },
-        );
-        row(
-            ui,
-            !p.security.allowed_clients.is_empty(),
-            if p.security.allowed_clients.is_empty() {
-                "Kein Client-Filter".into()
-            } else {
-                "Client-Filter aktiv".into()
-            },
-        );
-    });
+    section(
+        ui,
+        crate::tr!("Sicherheits-Leitplanken", "Safeguards"),
+        |ui| {
+            let row = |ui: &mut Ui, ok: bool, text: String| {
+                ui.horizontal(|ui| {
+                    widgets::dot(ui, if ok { theme::GREEN } else { theme::YELLOW }, true);
+                    ui.label(text);
+                });
+            };
+            let p = app.profile();
+            row(
+                ui,
+                minutes > 0,
+                if minutes > 0 {
+                    crate::trf!(
+                        "Auto-Shutdown nach {minutes} Minuten",
+                        "Auto-shutdown after {minutes} minutes"
+                    )
+                } else {
+                    crate::tr!(
+                        "Auto-Shutdown aus (oben unter „Auto-Stopp“ setzen)",
+                        "Auto-shutdown off (set “Auto-stop” above)"
+                    )
+                    .into()
+                },
+            );
+            row(
+                ui,
+                !p.tftp.allow_write,
+                if p.tftp.allow_write {
+                    crate::tr!(
+                        "TFTP-Upload erlaubt (nur ins Upload-Jail)",
+                        "TFTP upload allowed (only into the upload jail)"
+                    )
+                    .into()
+                } else {
+                    "TFTP read-only".into()
+                },
+            );
+            row(
+                ui,
+                !p.http.allow_upload,
+                if p.http.allow_upload {
+                    crate::tr!(
+                        "HTTP-Upload erlaubt (nur ins Upload-Jail)",
+                        "HTTP upload allowed (only into the upload jail)"
+                    )
+                    .into()
+                } else {
+                    crate::tr!("HTTP-Upload deaktiviert", "HTTP upload disabled").into()
+                },
+            );
+            row(
+                ui,
+                !p.allow_overwrite,
+                if p.allow_overwrite {
+                    crate::tr!(
+                        "Uploads dürfen Dateien überschreiben",
+                        "Uploads may overwrite files"
+                    )
+                    .into()
+                } else {
+                    crate::tr!(
+                        "Kein Überschreiben vorhandener Uploads",
+                        "Existing uploads are never overwritten"
+                    )
+                    .into()
+                },
+            );
+            row(
+                ui,
+                !(p.dhcp.enabled && p.dhcp.mode == crate::config::DhcpMode::Full),
+                if p.dhcp.enabled && p.dhcp.mode == crate::config::DhcpMode::Full {
+                    crate::tr!(
+                        "Voller DHCP-Server aktiv – nur in isolierten Netzen!",
+                        "Full DHCP server active – isolated networks only!"
+                    )
+                    .into()
+                } else {
+                    crate::tr!(
+                        "Kein eigener DHCP-Adresspool aktiv",
+                        "No own DHCP address pool active"
+                    )
+                    .into()
+                },
+            );
+            row(
+                ui,
+                !p.security.allowed_clients.is_empty(),
+                if p.security.allowed_clients.is_empty() {
+                    crate::tr!("Kein Client-Filter", "No client filter").into()
+                } else {
+                    crate::tr!("Client-Filter aktiv", "Client filter active").into()
+                },
+            );
+        },
+    );
 }
 
 #[cfg(test)]

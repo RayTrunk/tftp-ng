@@ -27,7 +27,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
 fn network_section(app: &mut GuiApp, ui: &mut Ui) {
     if app.dhcp_fallback {
         ui.label(
-            RichText::new("Läuft gerade als ProxyDHCP: Beim Start hat ein fremder DHCP-Server geantwortet, deshalb vergibt tftp-NG keine Adressen.")
+            RichText::new(crate::tr!("Läuft gerade als ProxyDHCP: Beim Start hat ein fremder DHCP-Server geantwortet, deshalb vergibt tftp-NG keine Adressen.", "Currently running as ProxyDHCP: a foreign DHCP server answered at startup, so tftp-NG does not hand out addresses."))
                 .color(theme::YELLOW),
         );
         ui.add_space(4.0);
@@ -35,28 +35,39 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
     let server_ip = effective_server_ip(app.profile());
     let p = app.profile_mut();
     let d = &mut p.dhcp;
-    section(ui, "DHCP-Server", |ui| {
+    section(ui, crate::tr!("DHCP-Server", "DHCP server"), |ui| {
         ui.horizontal(|ui| {
-            ui.checkbox(&mut d.enabled, "Aktiv");
+            ui.checkbox(&mut d.enabled, crate::tr!("Aktiv", "Enabled"));
             ui.separator();
-            ui.radio_value(&mut d.mode, DhcpMode::Proxy, "ProxyDHCP (nur PXE)");
-            ui.radio_value(&mut d.mode, DhcpMode::Full, "Standard-DHCP");
+            ui.radio_value(
+                &mut d.mode,
+                DhcpMode::Proxy,
+                crate::tr!("ProxyDHCP (nur PXE)", "ProxyDHCP (PXE only)"),
+            );
+            ui.radio_value(
+                &mut d.mode,
+                DhcpMode::Full,
+                crate::tr!("Standard-DHCP", "Standard DHCP"),
+            );
         });
         match d.mode {
             DhcpMode::Proxy => hint(
                 ui,
-                "Beantwortet nur PXE-/HTTP-Boot-Anfragen (UDP 67 + 4011). Die IP-Vergabe bleibt beim vorhandenen DHCP-Server – sicher im Firmennetz.",
+                crate::tr!(
+                    "Beantwortet nur PXE-/HTTP-Boot-Anfragen (UDP 67 + 4011). Die IP-Vergabe bleibt beim vorhandenen DHCP-Server – sicher im Firmennetz.",
+                    "Answers only PXE/HTTP boot requests (UDP 67 + 4011). Address assignment stays with the existing DHCP server – safe on corporate networks."
+                ),
             ),
             DhcpMode::Full => {
                 ui.label(
-                    RichText::new("Achtung: Vergibt selbst IP-Adressen – nur in isolierten Netzen ohne anderen DHCP-Server verwenden!")
+                    RichText::new(crate::tr!("Achtung: Vergibt selbst IP-Adressen – nur in isolierten Netzen ohne anderen DHCP-Server verwenden!", "Caution: hands out IP addresses itself – use only on isolated networks without another DHCP server!"))
                         .color(theme::YELLOW),
                 );
                 ui.checkbox(
                     &mut d.rogue_guard,
-                    "Schutz: bei fremdem DHCP-Server automatisch auf ProxyDHCP umschalten",
+                    crate::tr!("Schutz: bei fremdem DHCP-Server automatisch auf ProxyDHCP umschalten", "Safeguard: switch to ProxyDHCP automatically if a foreign DHCP server answers"),
                 )
-                .on_hover_text("Vor dem Start wird 2 s lang nach anderen DHCP-Servern gesucht. Antwortet einer, vergibt tftp-NG keine Adressen, sondern liefert nur PXE-Bootinformationen. Scheitert die Suche, startet DHCP nicht.");
+                .on_hover_text(crate::tr!("Vor dem Start wird 2 s lang nach anderen DHCP-Servern gesucht. Antwortet einer, vergibt tftp-NG keine Adressen, sondern liefert nur PXE-Bootinformationen. Scheitert die Suche, startet DHCP nicht.", "Before starting, tftp-NG looks for other DHCP servers for 2 s. If one answers, tftp-NG hands out no addresses and only provides PXE boot information. If the search fails, DHCP does not start."));
             }
         }
         ui.add_space(4.0);
@@ -65,7 +76,9 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
             .num_columns(2)
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
-                ui.add_enabled_ui(full, |ui| ui.label("Pool-Start / Anzahl"));
+                ui.add_enabled_ui(full, |ui| {
+                    ui.label(crate::tr!("Pool-Start / Anzahl", "Pool start / size"))
+                });
                 ui.add_enabled_ui(full, |ui| {
                     ui.horizontal(|ui| {
                         widgets::ip_field(ui, "pool-start", &mut d.pool_start);
@@ -73,22 +86,28 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                         let end = u32::from(d.pool_start)
                             .saturating_add(u32::from(d.pool_size).saturating_sub(1));
                         ui.label(
-                            mono(format!("bis {}", std::net::Ipv4Addr::from(end)))
-                                .color(theme::MUTED),
+                            mono(crate::trf!(
+                                "bis {}",
+                                "to {}",
+                                std::net::Ipv4Addr::from(end)
+                            ))
+                            .color(theme::MUTED),
                         );
                     });
                 });
                 ui.end_row();
-                ui.add_enabled_ui(full, |ui| ui.label("Subnetzmaske"));
+                ui.add_enabled_ui(full, |ui| {
+                    ui.label(crate::tr!("Subnetzmaske", "Subnet mask"))
+                });
                 ui.add_enabled_ui(full, |ui| widgets::ip_field(ui, "mask", &mut d.subnet_mask));
                 ui.end_row();
                 ui.add_enabled_ui(full, |ui| ui.label("Gateway"));
                 ui.add_enabled_ui(full, |ui| widgets::opt_ip_field(ui, "gw", &mut d.gateway));
                 ui.end_row();
-                ui.add_enabled_ui(full, |ui| ui.label("DNS-Server"));
+                ui.add_enabled_ui(full, |ui| ui.label(crate::tr!("DNS-Server", "DNS servers")));
                 ui.add_enabled_ui(full, |ui| widgets::ip_list_field(ui, "dns", &mut d.dns));
                 ui.end_row();
-                ui.add_enabled_ui(full, |ui| ui.label("Lease-Dauer"));
+                ui.add_enabled_ui(full, |ui| ui.label(crate::tr!("Lease-Dauer", "Lease time")));
                 ui.add_enabled_ui(full, |ui| {
                     ui.add(
                         DragValue::new(&mut d.lease_secs)
@@ -97,10 +116,10 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                     )
                 });
                 ui.end_row();
-                ui.label("Next-Server (Opt. 66)");
+                ui.label(crate::tr!("Next-Server (Opt. 66)", "Next server (opt. 66)"));
                 ui.horizontal(|ui| {
                     widgets::opt_ip_field(ui, "next-server", &mut d.next_server);
-                    hint(ui, format!("leer = {server_ip}"));
+                    hint(ui, crate::trf!("leer = {server_ip}", "empty = {server_ip}"));
                 });
                 ui.end_row();
             });
@@ -110,74 +129,110 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
 fn boot_section(app: &mut GuiApp, ui: &mut Ui) {
     let http = app.profile().http.enabled;
     let b = &mut app.profile_mut().dhcp.boot;
-    section(ui, "Bootfiles (Option 67) nach Architektur", |ui| {
-        egui::Grid::new("dhcp-boot")
-            .num_columns(2)
-            .spacing([12.0, 6.0])
-            .show(ui, |ui| {
-                let row = |ui: &mut Ui, label: &str, tip: &str, v: &mut String| {
-                    ui.label(label).on_hover_text(tip);
-                    widgets::text_field(ui, v, 220.0);
-                    ui.end_row();
-                };
-                row(
-                    ui,
-                    "Legacy BIOS (0x00)",
-                    "Option 93 = 0x0000, z. B. undionly.kpxe / pxelinux.0",
-                    &mut b.bios,
-                );
-                row(
-                    ui,
-                    "UEFI x64 (0x07/0x09)",
-                    "EFI BC / EFI x86-64, z. B. ipxe.efi / bootx64.efi",
-                    &mut b.uefi_x64,
-                );
-                row(
-                    ui,
-                    "UEFI ARM64 (0x0B)",
-                    "z. B. bootaa64.efi",
-                    &mut b.uefi_arm64,
-                );
-                row(
-                    ui,
-                    "iPXE-Chainload (Opt. 77)",
-                    "Wird geliefert, wenn bereits iPXE anfragt – verhindert Boot-Schleifen",
-                    &mut b.ipxe_script,
-                );
-                row(
-                    ui,
-                    "Fallback",
-                    "Wenn Option 93 fehlt oder unbekannt ist",
-                    &mut b.fallback,
-                );
-            });
-        hint(
-            ui,
-            if http {
-                "UEFI-HTTP-Boot-Clients (Arch 0x10/0x13, „HTTPClient“) bekommen automatisch eine http://-URL auf dieses Bootfile."
-            } else {
-                "Tipp: HTTP-Server aktivieren, um UEFI-HTTP-Boot-Clients per URL zu bedienen. Vollständige http://-URLs sind hier ebenfalls möglich."
-            },
-        );
-    });
+    section(
+        ui,
+        crate::tr!(
+            "Bootfiles (Option 67) nach Architektur",
+            "Boot files (option 67) by architecture"
+        ),
+        |ui| {
+            egui::Grid::new("dhcp-boot")
+                .num_columns(2)
+                .spacing([12.0, 6.0])
+                .show(ui, |ui| {
+                    let row = |ui: &mut Ui, label: &str, tip: &str, v: &mut String| {
+                        ui.label(label).on_hover_text(tip);
+                        widgets::text_field(ui, v, 220.0);
+                        ui.end_row();
+                    };
+                    row(
+                        ui,
+                        "Legacy BIOS (0x00)",
+                        crate::tr!(
+                            "Option 93 = 0x0000, z. B. undionly.kpxe / pxelinux.0",
+                            "Option 93 = 0x0000, e.g. undionly.kpxe / pxelinux.0"
+                        ),
+                        &mut b.bios,
+                    );
+                    row(
+                        ui,
+                        "UEFI x64 (0x07/0x09)",
+                        crate::tr!(
+                            "EFI BC / EFI x86-64, z. B. ipxe.efi / bootx64.efi",
+                            "EFI BC / EFI x86-64, e.g. ipxe.efi / bootx64.efi"
+                        ),
+                        &mut b.uefi_x64,
+                    );
+                    row(
+                        ui,
+                        "UEFI ARM64 (0x0B)",
+                        crate::tr!("z. B. bootaa64.efi", "e.g. bootaa64.efi"),
+                        &mut b.uefi_arm64,
+                    );
+                    row(
+                        ui,
+                        crate::tr!("iPXE-Chainload (Opt. 77)", "iPXE chainload (opt. 77)"),
+                        crate::tr!(
+                            "Wird geliefert, wenn bereits iPXE anfragt – verhindert Boot-Schleifen",
+                            "Served when iPXE itself is asking – prevents boot loops"
+                        ),
+                        &mut b.ipxe_script,
+                    );
+                    row(
+                        ui,
+                        "Fallback",
+                        crate::tr!(
+                            "Wenn Option 93 fehlt oder unbekannt ist",
+                            "When option 93 is missing or unknown"
+                        ),
+                        &mut b.fallback,
+                    );
+                });
+            hint(
+                ui,
+                if http {
+                    crate::tr!(
+                        "UEFI-HTTP-Boot-Clients (Arch 0x10/0x13, „HTTPClient“) bekommen automatisch eine http://-URL auf dieses Bootfile.",
+                        "UEFI HTTP boot clients (arch 0x10/0x13, “HTTPClient”) automatically get an http:// URL to this boot file."
+                    )
+                } else {
+                    crate::tr!(
+                        "Tipp: HTTP-Server aktivieren, um UEFI-HTTP-Boot-Clients per URL zu bedienen. Vollständige http://-URLs sind hier ebenfalls möglich.",
+                        "Tip: enable the HTTP server to serve UEFI HTTP boot clients via URL. Full http:// URLs are also allowed here."
+                    )
+                },
+            );
+        },
+    );
 }
 
 fn clients(app: &mut GuiApp, ui: &mut Ui) {
     let list = app.sup.state.clients.snapshot();
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Leases & PXE-Clients")
+            RichText::new(crate::tr!("Leases & PXE-Clients", "Leases & PXE clients"))
                 .strong()
                 .size(14.5)
                 .color(theme::ACCENT),
         );
-        ui.label(RichText::new(format!("{} Clients", list.len())).color(theme::MUTED));
-        if ui.small_button("Liste leeren").clicked() {
+        ui.label(
+            RichText::new(crate::trf!("{} Clients", "{} clients", list.len())).color(theme::MUTED),
+        );
+        if ui
+            .small_button(crate::tr!("Liste leeren", "Clear list"))
+            .clicked()
+        {
             app.sup.state.clients.clear();
         }
     });
     if list.is_empty() {
-        hint(ui, "Noch keine DHCP-/PXE-Anfragen empfangen.");
+        hint(
+            ui,
+            crate::tr!(
+                "Noch keine DHCP-/PXE-Anfragen empfangen.",
+                "No DHCP/PXE requests received yet."
+            ),
+        );
         return;
     }
     TableBuilder::new(ui)
@@ -199,12 +254,12 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
                 "MAC",
                 "IP",
                 "Hostname",
-                "Architektur",
+                crate::tr!("Architektur", "Architecture"),
                 "iPXE",
-                "Bootfile",
-                "Letzte",
-                "Zeit",
-                "Lease bis",
+                crate::tr!("Bootfile", "Boot file"),
+                crate::tr!("Letzte", "Last"),
+                crate::tr!("Zeit", "Time"),
+                crate::tr!("Lease bis", "Lease until"),
             ] {
                 h.col(|ui| {
                     ui.label(RichText::new(t).strong().color(theme::MUTED));
@@ -238,7 +293,7 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
                 });
                 row.col(|ui| {
                     ui.label(if c.ipxe {
-                        RichText::new("ja").color(theme::GREEN)
+                        RichText::new(crate::tr!("ja", "yes")).color(theme::GREEN)
                     } else {
                         RichText::new("–").color(theme::DIM)
                     });
