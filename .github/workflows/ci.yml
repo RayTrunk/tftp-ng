@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatierung
+        if: runner.os == 'Linux'
+        run: cargo fmt --check
+      - name: Clippy (mit GUI)
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Clippy (headless)
+        run: cargo clippy --all-targets --no-default-features -- -D warnings
+      - name: Tests
+        run: cargo test
+      - name: Smoke-Test der Binary
+        shell: bash
+        run: |
+          cargo run -q -- --version
+          cargo run -q -- --list-interfaces
+          cargo run -q -- --list-profiles
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: ""
+            bin: tftp-ng.exe
+          - name: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            args: ""
+            bin: tftp-ng
+          - name: linux-x64-headless-musl
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            args: --no-default-features
+            bin: tftp-ng
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: musl-Werkzeuge
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Release-Build
+        run: cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.args }}
+      - name: Binary prüfen
+        shell: bash
+        run: |
+          b=target/${{ matrix.target }}/release/${{ matrix.bin }}
+          "$b" --version
+          ls -l "$b"
+      - name: Paket schnüren
+        shell: bash
+        run: |
+          dir=tftp-ng-${{ matrix.name }}
+          mkdir "$dir"
+          cp target/${{ matrix.target }}/release/${{ matrix.bin }} README.md LICENSE-MIT LICENSE-APACHE "$dir"/
+          if [ "$RUNNER_OS" = Windows ]; then 7z a -bso0 "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tftp-ng-${{ matrix.name }}
+          path: tftp-ng-${{ matrix.name }}.*
+          if-no-files-found: error
+
+  release:
+    name: GitHub-Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Prüfsummen
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "tftp-NG $GITHUB_REF_NAME" --generate-notes
