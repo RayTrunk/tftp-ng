@@ -170,7 +170,11 @@ pub struct SecurityConfig {
 impl Default for Profile {
     fn default() -> Self {
         Self {
-            description: "Standardprofil: TFTP read-only auf allen Interfaces".into(),
+            description: crate::tr!(
+                "Standardprofil: TFTP read-only auf allen Interfaces",
+                "Default profile: read-only TFTP on all interfaces"
+            )
+            .into(),
             interface: Ipv4Addr::UNSPECIFIED,
             root_dir: PathBuf::from("tftp-root"),
             upload_dir: PathBuf::from("uploads"),
@@ -263,7 +267,11 @@ impl Default for Config {
         profiles.insert(
             "pxe-install".to_string(),
             Profile {
-                description: "PXE/UEFI-Netzwerkinstallation via ProxyDHCP + TFTP + HTTP".into(),
+                description: crate::tr!(
+                    "PXE/UEFI-Netzwerkinstallation via ProxyDHCP + TFTP + HTTP",
+                    "PXE/UEFI network installation via ProxyDHCP + TFTP + HTTP"
+                )
+                .into(),
                 auto_shutdown_minutes: 60,
                 http: HttpConfig {
                     enabled: true,
@@ -281,7 +289,11 @@ impl Default for Config {
         profiles.insert(
             "voip-provisioning".to_string(),
             Profile {
-                description: "Telefon-Provisionierung mit gerätespezifischen Templates".into(),
+                description: crate::tr!(
+                    "Telefon-Provisionierung mit gerätespezifischen Templates",
+                    "Phone provisioning with device-specific templates"
+                )
+                .into(),
                 http: HttpConfig {
                     enabled: true,
                     ..HttpConfig::default()
@@ -311,7 +323,11 @@ impl Default for Config {
         profiles.insert(
             "router-recovery".to_string(),
             Profile {
-                description: "Firmware-Recovery/Backup: TFTP mit Upload-Jail und Syslog".into(),
+                description: crate::tr!(
+                    "Firmware-Recovery/Backup: TFTP mit Upload-Jail und Syslog",
+                    "Firmware recovery/backup: TFTP with upload jail and Syslog"
+                )
+                .into(),
                 auto_shutdown_minutes: 30,
                 tftp: TftpConfig {
                     allow_write: true,
@@ -386,39 +402,77 @@ impl Config {
     }
 
     pub fn load(path: &Path) -> Result<Self> {
-        let text = fs::read_to_string(path)
-            .with_context(|| format!("Konfiguration {} nicht lesbar", path.display()))?;
-        let config: Config = toml::from_str(&text)
-            .with_context(|| format!("Konfiguration {} ist ungültig", path.display()))?;
+        let text = fs::read_to_string(path).with_context(|| {
+            crate::trf!(
+                "Konfiguration {} nicht lesbar",
+                "Cannot read configuration {}",
+                path.display()
+            )
+        })?;
+        let config: Config = toml::from_str(&text).with_context(|| {
+            crate::trf!(
+                "Konfiguration {} ist ungültig",
+                "Configuration {} is invalid",
+                path.display()
+            )
+        })?;
         config.validate()?;
         Ok(config)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        let body = toml::to_string_pretty(self).context("Konfiguration nicht serialisierbar")?;
-        let text = format!(
+        let body = toml::to_string_pretty(self).context(crate::tr!(
+            "Konfiguration nicht serialisierbar",
+            "Cannot serialize configuration"
+        ))?;
+        let text = crate::trf!(
             "# tftp-NG Konfiguration – wird beim ersten Start automatisch erzeugt.\n\
-             # Relative Pfade beziehen sich auf das Verzeichnis dieser Datei.\n\n{body}"
+             # Relative Pfade beziehen sich auf das Verzeichnis dieser Datei.\n\n{body}",
+            "# tftp-NG configuration – created automatically on first start.\n\
+             # Relative paths refer to the directory of this file.\n\n{body}"
         );
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("Verzeichnis {} nicht anlegbar", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| {
+                crate::trf!(
+                    "Verzeichnis {} nicht anlegbar",
+                    "Cannot create directory {}",
+                    parent.display()
+                )
+            })?;
         }
-        fs::write(path, text)
-            .with_context(|| format!("Konfiguration {} nicht schreibbar", path.display()))
+        fs::write(path, text).with_context(|| {
+            crate::trf!(
+                "Konfiguration {} nicht schreibbar",
+                "Cannot write configuration {}",
+                path.display()
+            )
+        })
     }
 
     pub fn validate(&self) -> Result<()> {
         if self.profiles.is_empty() {
-            bail!("Konfiguration enthält kein Profil");
+            bail!(
+                "{}",
+                crate::tr!(
+                    "Konfiguration enthält kein Profil",
+                    "Configuration contains no profile"
+                )
+            );
         }
         if !self.profiles.contains_key(&self.active_profile) {
-            bail!("active_profile '{}' existiert nicht", self.active_profile);
+            bail!(
+                "{}",
+                crate::trf!(
+                    "active_profile '{}' existiert nicht",
+                    "active_profile '{}' does not exist",
+                    self.active_profile
+                )
+            );
         }
         for (name, profile) in &self.profiles {
             profile
                 .validate()
-                .with_context(|| format!("Profil '{name}'"))?;
+                .with_context(|| crate::trf!("Profil '{name}'", "Profile '{name}'"))?;
         }
         Ok(())
     }
@@ -429,8 +483,12 @@ impl Config {
         match self.profiles.get_key_value(name) {
             Some((k, p)) => Ok((k.as_str(), p)),
             None => bail!(
-                "Profil '{name}' nicht gefunden. Verfügbar: {}",
-                self.profiles.keys().cloned().collect::<Vec<_>>().join(", ")
+                "{}",
+                crate::trf!(
+                    "Profil '{name}' nicht gefunden. Verfügbar: {}",
+                    "Profile '{name}' not found. Available: {}",
+                    self.profiles.keys().cloned().collect::<Vec<_>>().join(", ")
+                )
             ),
         }
     }
@@ -439,25 +497,58 @@ impl Config {
 impl Profile {
     pub fn validate(&self) -> Result<()> {
         if self.tftp.enabled && self.tftp.port == 0 {
-            bail!("tftp.port darf nicht 0 sein");
+            bail!(
+                "{}",
+                crate::tr!("tftp.port darf nicht 0 sein", "tftp.port must not be 0")
+            );
         }
         if self.http.enabled && self.http.port == 0 {
-            bail!("http.port darf nicht 0 sein");
+            bail!(
+                "{}",
+                crate::tr!("http.port darf nicht 0 sein", "http.port must not be 0")
+            );
         }
         if self.syslog.enabled && self.syslog.port == 0 {
-            bail!("syslog.port darf nicht 0 sein");
+            bail!(
+                "{}",
+                crate::tr!("syslog.port darf nicht 0 sein", "syslog.port must not be 0")
+            );
         }
         if !(MIN_BLKSIZE..=MAX_BLKSIZE).contains(&self.tftp.max_blksize) {
-            bail!("tftp.max_blksize muss zwischen {MIN_BLKSIZE} und {MAX_BLKSIZE} liegen");
+            bail!(
+                "{}",
+                crate::trf!(
+                    "tftp.max_blksize muss zwischen {MIN_BLKSIZE} und {MAX_BLKSIZE} liegen",
+                    "tftp.max_blksize must be between {MIN_BLKSIZE} and {MAX_BLKSIZE}"
+                )
+            );
         }
         if self.tftp.max_windowsize == 0 {
-            bail!("tftp.max_windowsize muss mindestens 1 sein");
+            bail!(
+                "{}",
+                crate::tr!(
+                    "tftp.max_windowsize muss mindestens 1 sein",
+                    "tftp.max_windowsize must be at least 1"
+                )
+            );
         }
         if self.tftp.timeout_secs == 0 {
-            bail!("tftp.timeout_secs muss mindestens 1 sein");
+            bail!(
+                "{}",
+                crate::tr!(
+                    "tftp.timeout_secs muss mindestens 1 sein",
+                    "tftp.timeout_secs must be at least 1"
+                )
+            );
         }
         if self.root_dir.as_os_str().is_empty() {
-            bail!("root_dir darf nicht leer sein");
+            bail!(
+                "{}",
+                crate::tr!(
+                    "root_dir darf nicht leer sein",
+                    "root_dir must not be empty"
+                )
+            );
         }
         check_jail_path(&self.upload_dir).context("upload_dir")?;
         self.dhcp.validate().context("dhcp")?;
@@ -485,24 +576,41 @@ impl DhcpConfig {
             return Ok(());
         }
         if self.pool_size == 0 {
-            bail!("pool_size muss mindestens 1 sein");
+            bail!(
+                "{}",
+                crate::tr!(
+                    "pool_size muss mindestens 1 sein",
+                    "pool_size must be at least 1"
+                )
+            );
         }
         let mask = u32::from(self.subnet_mask);
         if mask.leading_ones() + mask.trailing_zeros() != 32 {
             bail!(
-                "subnet_mask {} ist keine gültige Netzmaske",
-                self.subnet_mask
+                "{}",
+                crate::trf!(
+                    "subnet_mask {} ist keine gültige Netzmaske",
+                    "subnet_mask {} is not a valid netmask",
+                    self.subnet_mask
+                )
             );
         }
         let start = u32::from(self.pool_start);
         let end = start
             .checked_add(u32::from(self.pool_size) - 1)
-            .context("IP-Pool läuft über 255.255.255.255 hinaus")?;
+            .context(crate::tr!(
+                "IP-Pool läuft über 255.255.255.255 hinaus",
+                "IP pool extends beyond 255.255.255.255"
+            ))?;
         if start & mask != end & mask {
             bail!(
-                "IP-Pool {}+{} überschreitet das Subnetz",
-                self.pool_start,
-                self.pool_size
+                "{}",
+                crate::trf!(
+                    "IP-Pool {}+{} überschreitet das Subnetz",
+                    "IP pool {}+{} exceeds the subnet",
+                    self.pool_start,
+                    self.pool_size
+                )
             );
         }
         Ok(())
@@ -518,13 +626,23 @@ fn check_jail_path(path: &Path) -> Result<()> {
             Component::Normal(_) => has_normal = true,
             Component::CurDir => {}
             _ => bail!(
-                "muss ein relativer Unterordner ohne '..' sein: '{}'",
-                path.display()
+                "{}",
+                crate::trf!(
+                    "muss ein relativer Unterordner ohne '..' sein: '{}'",
+                    "must be a relative subfolder without '..': '{}'",
+                    path.display()
+                )
             ),
         }
     }
     if !has_normal {
-        bail!("muss einen echten Unterordner benennen (sonst landen Uploads im Root)");
+        bail!(
+            "{}",
+            crate::tr!(
+                "muss einen echten Unterordner benennen (sonst landen Uploads im Root)",
+                "must name a real subfolder (otherwise uploads land in the root)"
+            )
+        );
     }
     Ok(())
 }

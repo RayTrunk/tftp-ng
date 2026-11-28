@@ -32,8 +32,8 @@ impl Level {
         match self {
             Self::Ok => "OK",
             Self::Info => "INFO",
-            Self::Warn => "WARNUNG",
-            Self::Error => "FEHLER",
+            Self::Warn => crate::tr!("WARNUNG", "WARNING"),
+            Self::Error => crate::tr!("FEHLER", "ERROR"),
         }
     }
 }
@@ -102,16 +102,21 @@ pub fn identify_dhcp_server(ip: Ipv4Addr) -> String {
 fn server_identity(on_link: bool, mac: Option<MacAddr>) -> String {
     match (on_link, mac) {
         (_, Some(mac)) => match crate::oui::vendor(mac.0) {
-            Some(vendor) => format!("MAC {mac}, Hersteller {vendor}"),
-            None if mac.0[0] & 0x02 != 0 => {
-                format!("MAC {mac}, lokal vergeben (z. B. VM oder Container)")
-            }
-            None => format!("MAC {mac}, Hersteller unbekannt"),
+            Some(vendor) => crate::trf!("MAC {mac}, Hersteller {vendor}", "MAC {mac}, vendor {vendor}"),
+            None if mac.0[0] & 0x02 != 0 => crate::trf!(
+                "MAC {mac}, lokal vergeben (z. B. VM oder Container)",
+                "MAC {mac}, locally administered (e.g. VM or container)"
+            ),
+            None => crate::trf!("MAC {mac}, Hersteller unbekannt", "MAC {mac}, vendor unknown"),
         },
-        (true, None) => "MAC nicht ermittelbar".into(),
-        (false, None) => "anderes Subnetz als dieser Rechner – typisch für einen Router, Repeater oder \
-                          Access Point mit eigenem DHCP (oft Werkseinstellung); MAC nur per Paketmitschnitt sichtbar"
-            .into(),
+        (true, None) => crate::tr!("MAC nicht ermittelbar", "MAC not determinable").into(),
+        (false, None) => crate::tr!(
+            "anderes Subnetz als dieser Rechner – typisch für einen Router, Repeater oder \
+             Access Point mit eigenem DHCP (oft Werkseinstellung); MAC nur per Paketmitschnitt sichtbar",
+            "different subnet than this computer – typical for a router, repeater or \
+             access point with its own DHCP (often the factory default); MAC only visible in a packet capture"
+        )
+        .into(),
     }
 }
 
@@ -143,7 +148,14 @@ pub async fn run_probe(profile: &Profile, own_ports: &[(Proto, u16)]) -> Report 
         tokio::task::spawn_blocking(check_firewall)
             .await
             .unwrap_or_else(|e| {
-                Check::new(Level::Info, "Firewall-Prüfung nicht möglich", e.to_string())
+                Check::new(
+                    Level::Info,
+                    crate::tr!(
+                        "Firewall-Prüfung nicht möglich",
+                        "Firewall check not possible"
+                    ),
+                    e.to_string(),
+                )
             }),
     );
     report
@@ -155,7 +167,10 @@ fn check_interface(profile: &Profile) -> Check {
         Err(e) => {
             return Check::new(
                 Level::Error,
-                "Netzwerk-Interfaces nicht ermittelbar",
+                crate::tr!(
+                    "Netzwerk-Interfaces nicht ermittelbar",
+                    "Cannot determine network interfaces"
+                ),
                 e.to_string(),
             );
         }
@@ -168,8 +183,9 @@ fn check_interface(profile: &Profile) -> Check {
             Level::Ok
         };
         let hint = if profile.dhcp.enabled {
-            format!(
+            crate::trf!(
                 "DHCP nutzt {} als Server-Adresse – bei mehreren Netzwerkkarten ein Interface wählen.\n",
+                "DHCP uses {} as server address – with multiple network adapters, select an interface.\n",
                 effective_server_ip(profile)
             )
         } else {
@@ -177,7 +193,10 @@ fn check_interface(profile: &Profile) -> Check {
         };
         return Check::new(
             level,
-            "Dienste an alle Interfaces gebunden (0.0.0.0)",
+            crate::tr!(
+                "Dienste an alle Interfaces gebunden (0.0.0.0)",
+                "Services bound to all interfaces (0.0.0.0)"
+            ),
             format!("{hint}{all}"),
         );
     }
@@ -185,8 +204,15 @@ fn check_interface(profile: &Profile) -> Check {
         Some(i) => Check::new(Level::Ok, format!("Interface {}", i.addr), i.to_string()),
         None => Check::new(
             Level::Error,
-            format!("Interface-Adresse {} nicht vorhanden", profile.interface),
-            format!("Verfügbare Interfaces:\n{all}"),
+            crate::trf!(
+                "Interface-Adresse {} nicht vorhanden",
+                "Interface address {} not available",
+                profile.interface
+            ),
+            crate::trf!(
+                "Verfügbare Interfaces:\n{all}",
+                "Available interfaces:\n{all}"
+            ),
         ),
     }
 }
@@ -214,29 +240,44 @@ fn check_ports(profile: &Profile, own: &[(Proto, u16)]) -> Vec<Check> {
         .map(|(proto, port, name)| {
             let label = format!("{name} {}/{port}", if proto == Proto::Udp { "UDP" } else { "TCP" });
             if own.contains(&(proto, port)) {
-                return Check::new(Level::Ok, format!("{label}: von tftp-NG belegt"), "");
+                return Check::new(
+                    Level::Ok,
+                    crate::trf!("{label}: von tftp-NG belegt", "{label}: held by tftp-NG"),
+                    "",
+                );
             }
             let res = match proto {
                 Proto::Udp => std::net::UdpSocket::bind(SocketAddr::new(ip, port)).map(drop),
                 Proto::Tcp => std::net::TcpListener::bind(SocketAddr::new(ip, port)).map(drop),
             };
             match res {
-                Ok(()) => Check::new(Level::Ok, format!("{label}: frei"), ""),
+                Ok(()) => Check::new(Level::Ok, crate::trf!("{label}: frei", "{label}: free"), ""),
                 Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => Check::new(
                     Level::Error,
-                    format!("{label}: bereits von einem anderen Programm belegt"),
+                    crate::trf!(
+                        "{label}: bereits von einem anderen Programm belegt",
+                        "{label}: already in use by another program"
+                    ),
                     port_owner_hint(proto, port),
                 ),
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Check::new(
                     Level::Warn,
-                    format!("{label}: keine Berechtigung"),
+                    crate::trf!("{label}: keine Berechtigung", "{label}: no permission"),
                     if cfg!(unix) {
-                        "Ports unter 1024 benötigen Root oder CAP_NET_BIND_SERVICE:\n  sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng".to_string()
+                        crate::tr!(
+                            "Ports unter 1024 benötigen Root oder CAP_NET_BIND_SERVICE:\n  sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng",
+                            "Ports below 1024 require root or CAP_NET_BIND_SERVICE:\n  sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng"
+                        )
+                        .to_string()
                     } else {
                         e.to_string()
                     },
                 ),
-                Err(e) => Check::new(Level::Warn, format!("{label}: nicht prüfbar"), e.to_string()),
+                Err(e) => Check::new(
+                    Level::Warn,
+                    crate::trf!("{label}: nicht prüfbar", "{label}: cannot be checked"),
+                    e.to_string(),
+                ),
             }
         })
         .collect()
@@ -245,9 +286,15 @@ fn check_ports(profile: &Profile, own: &[(Proto, u16)]) -> Vec<Check> {
 fn port_owner_hint(proto: Proto, port: u16) -> String {
     let p = if proto == Proto::Udp { "UDP" } else { "TCP" };
     if cfg!(windows) {
-        format!("Prozess ermitteln: netstat -ano -p {p} | findstr :{port}")
+        crate::trf!(
+            "Prozess ermitteln: netstat -ano -p {p} | findstr :{port}",
+            "Find the process: netstat -ano -p {p} | findstr :{port}"
+        )
     } else {
-        format!("Prozess ermitteln: sudo ss -lunp 'sport = :{port}'  (bzw. -ltnp für {p})")
+        crate::trf!(
+            "Prozess ermitteln: sudo ss -lunp 'sport = :{port}'  (bzw. -ltnp für {p})",
+            "Find the process: sudo ss -lunp 'sport = :{port}'  (or -ltnp for {p})"
+        )
     }
 }
 
@@ -365,9 +412,10 @@ async fn check_rogue_dhcp(profile: &Profile, own: &[(Proto, u16)]) -> Check {
     if errors.len() == targets.len() {
         return Check::new(
             Level::Warn,
-            "Rogue-DHCP-Scan übersprungen",
-            format!(
+            crate::tr!("Rogue-DHCP-Scan übersprungen", "Rogue DHCP scan skipped"),
+            crate::trf!(
                 "UDP-Port 68 nicht nutzbar ({}).\nMöglicherweise belegt der DHCP-Client des Systems den Port oder es fehlen Rechte.",
+                "UDP port 68 not usable ({}).\nThe system's DHCP client may be holding the port, or permissions are missing.",
                 errors.join("; ")
             ),
         );
@@ -385,11 +433,21 @@ async fn check_rogue_dhcp(profile: &Profile, own: &[(Proto, u16)]) -> Check {
             Level::Ok
         };
         let detail = if level == Level::Warn {
-            "ProxyDHCP benötigt einen bestehenden DHCP-Server, der die IP-Adressen vergibt – keiner gefunden.\nGgf. auf Modus \"Full\" wechseln."
+            crate::tr!(
+                "ProxyDHCP benötigt einen bestehenden DHCP-Server, der die IP-Adressen vergibt – keiner gefunden.\nGgf. auf Modus \"Full\" wechseln.",
+                "ProxyDHCP needs an existing DHCP server that assigns the IP addresses – none found.\nConsider switching to mode \"Full\"."
+            )
         } else {
             ""
         };
-        return Check::new(level, "Kein fremder DHCP-Server im Netz gefunden", detail);
+        return Check::new(
+            level,
+            crate::tr!(
+                "Kein fremder DHCP-Server im Netz gefunden",
+                "No foreign DHCP server found on the network"
+            ),
+            detail,
+        );
     }
     let servers: Vec<Ipv4Addr> = foreign.iter().map(|(_, o)| o.server).collect();
     let identities = tokio::task::spawn_blocking(move || {
@@ -404,11 +462,16 @@ async fn check_rogue_dhcp(profile: &Profile, own: &[(Proto, u16)]) -> Check {
         .iter()
         .enumerate()
         .map(|(i, (via, o))| {
-            format!(
+            crate::trf!(
                 "DHCP-Server {} bietet {} an{} (gesehen über {via})\n    {}\n",
+                "DHCP server {} offers {}{} (seen via {via})\n    {}\n",
                 o.server,
                 o.offered,
-                if o.pxe { " (mit PXE)" } else { "" },
+                if o.pxe {
+                    crate::tr!(" (mit PXE)", " (with PXE)")
+                } else {
+                    ""
+                },
                 identities.get(i).map_or("", String::as_str)
             )
         })
@@ -416,23 +479,32 @@ async fn check_rogue_dhcp(profile: &Profile, own: &[(Proto, u16)]) -> Check {
     let (level, title, hint) = match (profile.dhcp.enabled, profile.dhcp.mode) {
         (true, DhcpMode::Full) => (
             Level::Error,
-            format!(
+            crate::trf!(
                 "{} fremde(r) DHCP-Server aktiv – Konflikt mit eigenem DHCP!",
+                "{} foreign DHCP server(s) active – conflict with own DHCP!",
                 foreign.len()
             ),
-            "Im Modus \"Full\" würden zwei Server Adressen vergeben. ProxyDHCP-Modus verwenden.",
+            crate::tr!(
+                "Im Modus \"Full\" würden zwei Server Adressen vergeben. ProxyDHCP-Modus verwenden.",
+                "In mode \"Full\" two servers would assign addresses. Use ProxyDHCP mode."
+            ),
         ),
         (true, DhcpMode::Proxy) => (
             Level::Ok,
-            format!(
+            crate::trf!(
                 "Bestehender DHCP-Server gefunden ({}) – passend für ProxyDHCP",
+                "Existing DHCP server found ({}) – suitable for ProxyDHCP",
                 foreign.len()
             ),
             "",
         ),
         (false, _) => (
             Level::Info,
-            format!("{} DHCP-Server im Netz aktiv", foreign.len()),
+            crate::trf!(
+                "{} DHCP-Server im Netz aktiv",
+                "{} DHCP server(s) active on the network",
+                foreign.len()
+            ),
             "",
         ),
     };
@@ -475,7 +547,9 @@ async fn check_tftp_loopback() -> Check {
         token.cancel();
         let dl = dl?;
         if dl.data != data {
-            return Err("übertragene Daten weichen ab".into());
+            return Err(
+                crate::tr!("übertragene Daten weichen ab", "transferred data differs").into(),
+            );
         }
         Ok((data.len(), started.elapsed()))
     }
@@ -483,14 +557,25 @@ async fn check_tftp_loopback() -> Check {
     match result {
         Ok((len, t)) => Check::new(
             Level::Ok,
-            "TFTP-Loopback-Test erfolgreich",
-            format!(
+            crate::tr!(
+                "TFTP-Loopback-Test erfolgreich",
+                "TFTP loopback test passed"
+            ),
+            crate::trf!(
                 "{} mit blksize 1428 / windowsize 16 in {:.0} ms",
+                "{} with blksize 1428 / windowsize 16 in {:.0} ms",
                 human_bytes(len as u64),
                 t.as_secs_f64() * 1000.0
             ),
         ),
-        Err(e) => Check::new(Level::Error, "TFTP-Loopback-Test fehlgeschlagen", e),
+        Err(e) => Check::new(
+            Level::Error,
+            crate::tr!(
+                "TFTP-Loopback-Test fehlgeschlagen",
+                "TFTP loopback test failed"
+            ),
+            e,
+        ),
     }
 }
 
@@ -510,12 +595,18 @@ async fn check_running_tftp(profile: &Profile) -> Check {
     match client::download(addr, "tftp-ng-probe-does-not-exist.bin", &opts).await {
         Err(TransferError::Peer { code: 1, .. }) | Ok(_) => Check::new(
             Level::Ok,
-            format!("Laufender TFTP-Dienst antwortet auf {addr}"),
+            crate::trf!(
+                "Laufender TFTP-Dienst antwortet auf {addr}",
+                "Running TFTP service responds on {addr}"
+            ),
             "",
         ),
         Err(e) => Check::new(
             Level::Error,
-            format!("Laufender TFTP-Dienst antwortet nicht auf {addr}"),
+            crate::trf!(
+                "Laufender TFTP-Dienst antwortet nicht auf {addr}",
+                "Running TFTP service does not respond on {addr}"
+            ),
             e.to_string(),
         ),
     }
@@ -551,29 +642,47 @@ fn check_firewall() -> Check {
     ) else {
         return Check::new(
             Level::Info,
-            "Windows-Firewall nicht prüfbar",
-            "PowerShell nicht verfügbar",
+            crate::tr!(
+                "Windows-Firewall nicht prüfbar",
+                "Windows Firewall cannot be checked"
+            ),
+            crate::tr!("PowerShell nicht verfügbar", "PowerShell not available"),
         );
     };
     let (profiles, rules) = out.rsplit_once('|').unwrap_or((&out, "0"));
     let rules: u32 = rules.trim().parse().unwrap_or(0);
-    let add_rule = format!(
-        "Freigabe (als Administrator):\n  netsh advfirewall firewall add rule name=\"tftp-NG\" dir=in action=allow program=\"{exe}\" enable=yes"
+    let add_rule = crate::trf!(
+        "Freigabe (als Administrator):\n  netsh advfirewall firewall add rule name=\"tftp-NG\" dir=in action=allow program=\"{exe}\" enable=yes",
+        "Allow (as administrator):\n  netsh advfirewall firewall add rule name=\"tftp-NG\" dir=in action=allow program=\"{exe}\" enable=yes"
     );
     if profiles.trim().is_empty() {
-        Check::new(Level::Ok, "Windows-Firewall ist deaktiviert", "")
+        Check::new(
+            Level::Ok,
+            crate::tr!(
+                "Windows-Firewall ist deaktiviert",
+                "Windows Firewall is disabled"
+            ),
+            "",
+        )
     } else if rules > 0 {
         Check::new(
             Level::Ok,
-            format!("Windows-Firewall aktiv ({profiles}), Freigabe für tftp-NG vorhanden"),
+            crate::trf!(
+                "Windows-Firewall aktiv ({profiles}), Freigabe für tftp-NG vorhanden",
+                "Windows Firewall active ({profiles}), rule for tftp-NG present"
+            ),
             "",
         )
     } else {
         Check::new(
             Level::Warn,
-            format!("Windows-Firewall aktiv ({profiles}) – keine Eingangsregel für tftp-NG"),
-            format!(
-                "Eingehende Anfragen an UDP 67/69/514/4011 und TCP (HTTP) werden blockiert.\n{add_rule}"
+            crate::trf!(
+                "Windows-Firewall aktiv ({profiles}) – keine Eingangsregel für tftp-NG",
+                "Windows Firewall active ({profiles}) – no inbound rule for tftp-NG"
+            ),
+            crate::trf!(
+                "Eingehende Anfragen an UDP 67/69/514/4011 und TCP (HTTP) werden blockiert.\n{add_rule}",
+                "Incoming requests to UDP 67/69/514/4011 and TCP (HTTP) are blocked.\n{add_rule}"
             ),
         )
     }
@@ -586,8 +695,11 @@ fn check_firewall() -> Check {
     {
         return Check::new(
             Level::Warn,
-            "ufw-Firewall aktiv",
-            "Freigaben z. B.:\n  sudo ufw allow 69/udp\n  sudo ufw allow 67/udp\n  sudo ufw allow 4011/udp\n  sudo ufw allow 514/udp\n  sudo ufw allow 8080/tcp",
+            crate::tr!("ufw-Firewall aktiv", "ufw firewall active"),
+            crate::tr!(
+                "Freigaben z. B.:\n  sudo ufw allow 69/udp\n  sudo ufw allow 67/udp\n  sudo ufw allow 4011/udp\n  sudo ufw allow 514/udp\n  sudo ufw allow 8080/tcp",
+                "Allow rules, e.g.:\n  sudo ufw allow 69/udp\n  sudo ufw allow 67/udp\n  sudo ufw allow 4011/udp\n  sudo ufw allow 514/udp\n  sudo ufw allow 8080/tcp"
+            ),
         );
     }
     if let Some(out) = run_cmd("firewall-cmd", &["--state"])
@@ -595,14 +707,23 @@ fn check_firewall() -> Check {
     {
         return Check::new(
             Level::Warn,
-            "firewalld aktiv",
-            "Freigaben z. B.:\n  sudo firewall-cmd --add-service=tftp --add-service=dhcp --add-port=4011/udp --add-port=514/udp --add-port=8080/tcp",
+            crate::tr!("firewalld aktiv", "firewalld active"),
+            crate::tr!(
+                "Freigaben z. B.:\n  sudo firewall-cmd --add-service=tftp --add-service=dhcp --add-port=4011/udp --add-port=514/udp --add-port=8080/tcp",
+                "Allow rules, e.g.:\n  sudo firewall-cmd --add-service=tftp --add-service=dhcp --add-port=4011/udp --add-port=514/udp --add-port=8080/tcp"
+            ),
         );
     }
     Check::new(
         Level::Info,
-        "Keine aktive ufw/firewalld-Firewall erkannt",
-        "nftables/iptables-Regeln werden nicht ausgewertet.",
+        crate::tr!(
+            "Keine aktive ufw/firewalld-Firewall erkannt",
+            "No active ufw/firewalld firewall detected"
+        ),
+        crate::tr!(
+            "nftables/iptables-Regeln werden nicht ausgewertet.",
+            "nftables/iptables rules are not evaluated."
+        ),
     )
 }
 

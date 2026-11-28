@@ -126,8 +126,13 @@ impl Cli {
             profile.interface = ip;
         }
         if let Some(root) = &self.root {
-            profile.root_dir = std::path::absolute(root)
-                .with_context(|| format!("Root-Verzeichnis {} ungültig", root.display()))?;
+            profile.root_dir = std::path::absolute(root).with_context(|| {
+                crate::trf!(
+                    "Root-Verzeichnis {} ungültig",
+                    "Invalid root directory {}",
+                    root.display()
+                )
+            })?;
         }
         if let Some(minutes) = self.auto_shutdown {
             profile.auto_shutdown_minutes = minutes;

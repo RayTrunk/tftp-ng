@@ -172,14 +172,24 @@ pub fn init(log_file: Option<&Path>, verbosity: u8) -> Result<LogBuffer> {
         Some(path) => {
             if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(parent).with_context(|| {
-                    format!("Log-Verzeichnis {} nicht anlegbar", parent.display())
+                    crate::trf!(
+                        "Log-Verzeichnis {} nicht anlegbar",
+                        "Cannot create log directory {}",
+                        parent.display()
+                    )
                 })?;
             }
             let file = OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(path)
-                .with_context(|| format!("Logdatei {} nicht öffnbar", path.display()))?;
+                .with_context(|| {
+                    crate::trf!(
+                        "Logdatei {} nicht öffnbar",
+                        "Cannot open log file {}",
+                        path.display()
+                    )
+                })?;
             Some(fmt::layer().with_ansi(false).with_writer(Mutex::new(file)))
         }
         None => None,
@@ -198,7 +208,10 @@ pub fn init(log_file: Option<&Path>, verbosity: u8) -> Result<LogBuffer> {
             buffer: buffer.clone(),
         })
         .try_init()
-        .context("Logging wurde bereits initialisiert")?;
+        .context(crate::tr!(
+            "Logging wurde bereits initialisiert",
+            "Logging was already initialized"
+        ))?;
     Ok(buffer)
 }
 

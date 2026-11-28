@@ -14,7 +14,13 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("{DISPLAY_NAME}: Fehler: {e:#}");
+            eprintln!(
+                "{}",
+                tftp_ng::trf!(
+                    "{DISPLAY_NAME}: Fehler: {e:#}",
+                    "{DISPLAY_NAME}: error: {e:#}"
+                )
+            );
             ExitCode::FAILURE
         }
     }
@@ -85,9 +91,17 @@ fn run() -> Result<ExitCode> {
     )?;
     info!(target: "core", "{DISPLAY_NAME} {VERSION}");
     if loaded.created {
-        info!(target: "core", "Standardkonfiguration angelegt: {}", loaded.path.display());
+        info!(target: "core", "{}", tftp_ng::trf!(
+            "Standardkonfiguration angelegt: {}",
+            "Default configuration created: {}",
+            loaded.path.display()
+        ));
     } else {
-        info!(target: "core", "Konfiguration: {}", loaded.path.display());
+        info!(target: "core", "{}", tftp_ng::trf!(
+            "Konfiguration: {}",
+            "Configuration: {}",
+            loaded.path.display()
+        ));
     }
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -97,7 +111,13 @@ fn run() -> Result<ExitCode> {
 
     if cli.probe {
         let report = runtime.block_on(diag::run_probe(&profile, &[]));
-        println!("\n{DISPLAY_NAME} Self-Check (Profil '{profile_name}')\n");
+        println!(
+            "{}",
+            tftp_ng::trf!(
+                "\n{DISPLAY_NAME} Self-Check (Profil '{profile_name}')\n",
+                "\n{DISPLAY_NAME} self-check (profile '{profile_name}')\n"
+            )
+        );
         print!("{report}");
         return Ok(match report.worst() {
             Level::Error => ExitCode::from(2),

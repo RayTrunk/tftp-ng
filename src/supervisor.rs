@@ -100,14 +100,24 @@ pub fn effective_server_ip(profile: &Profile) -> Ipv4Addr {
 
 fn bind_hint(e: &std::io::Error, port: u16) -> String {
     match e.kind() {
-        std::io::ErrorKind::AddrInUse => format!("Port {port} ist bereits belegt ({e})"),
+        std::io::ErrorKind::AddrInUse => crate::trf!(
+            "Port {port} ist bereits belegt ({e})",
+            "Port {port} is already in use ({e})"
+        ),
         std::io::ErrorKind::PermissionDenied if cfg!(unix) && port < 1024 => {
-            format!(
-                "Keine Berechtigung für Port {port} – Root oder CAP_NET_BIND_SERVICE nötig ({e})"
+            crate::trf!(
+                "Keine Berechtigung für Port {port} – Root oder CAP_NET_BIND_SERVICE nötig ({e})",
+                "No permission for port {port} – root or CAP_NET_BIND_SERVICE required ({e})"
             )
         }
-        std::io::ErrorKind::PermissionDenied => format!("Zugriff auf Port {port} verweigert ({e})"),
-        std::io::ErrorKind::AddrNotAvailable => format!("Interface-Adresse nicht vorhanden ({e})"),
+        std::io::ErrorKind::PermissionDenied => crate::trf!(
+            "Zugriff auf Port {port} verweigert ({e})",
+            "Access to port {port} denied ({e})"
+        ),
+        std::io::ErrorKind::AddrNotAvailable => crate::trf!(
+            "Interface-Adresse nicht vorhanden ({e})",
+            "Interface address not available ({e})"
+        ),
         _ => e.to_string(),
     }
 }
@@ -139,7 +149,10 @@ impl Supervisor {
             .ok()
             .flatten()
             .map(|i| i.name);
-        info!(target: "dhcp", "Suche nach fremden DHCP-Servern über {server_ip} …");
+        info!(target: "dhcp", "{}", crate::trf!(
+            "Suche nach fremden DHCP-Servern über {server_ip} …",
+            "Scanning for foreign DHCP servers via {server_ip} …"
+        ));
         match self.rt.block_on(diag::scan_dhcp(
             server_ip,
             device.as_deref(),
@@ -148,7 +161,10 @@ impl Supervisor {
             Ok(offers) => {
                 let foreign = diag::foreign_dhcp_servers(&offers, server_ip);
                 if foreign.is_empty() {
-                    info!(target: "dhcp", "Kein fremder DHCP-Server gefunden – Standard-DHCP wird gestartet");
+                    info!(target: "dhcp", "{}", crate::tr!(
+                        "Kein fremder DHCP-Server gefunden – Standard-DHCP wird gestartet",
+                        "No foreign DHCP server found – starting standard DHCP"
+                    ));
                     return Ok(None);
                 }
                 cfg.mode = DhcpMode::Proxy;
@@ -156,15 +172,17 @@ impl Supervisor {
                     .iter()
                     .map(|ip| format!("{ip}: {}", diag::identify_dhcp_server(*ip)))
                     .collect();
-                let msg = format!(
+                let msg = crate::trf!(
                     "Fremder DHCP-Server aktiv ({}) – auf ProxyDHCP umgeschaltet, es werden keine IP-Adressen vergeben",
+                    "Foreign DHCP server active ({}) – switched to ProxyDHCP, no IP addresses will be assigned",
                     list.join(", ")
                 );
                 warn!(target: "dhcp", "{msg}");
                 Ok(Some(msg))
             }
-            Err(e) => Err(format!(
-                "Prüfung auf fremde DHCP-Server nicht möglich ({e}) – Standard-DHCP nicht gestartet. ProxyDHCP verwenden oder den Schutz (rogue_guard) abschalten."
+            Err(e) => Err(crate::trf!(
+                "Prüfung auf fremde DHCP-Server nicht möglich ({e}) – Standard-DHCP nicht gestartet. ProxyDHCP verwenden oder den Schutz (rogue_guard) abschalten.",
+                "Cannot check for foreign DHCP servers ({e}) – standard DHCP not started. Use ProxyDHCP or disable the guard (rogue_guard)."
             )),
         }
     }
@@ -174,15 +192,25 @@ impl Supervisor {
     pub fn start(&self, rc: &RunConfig) -> Result<StartReport> {
         self.stop();
         let p = &rc.profile;
-        p.validate().context("Profil ungültig")?;
+        p.validate()
+            .context(crate::tr!("Profil ungültig", "Invalid profile"))?;
 
         let root = rc.root_dir();
-        std::fs::create_dir_all(&root)
-            .with_context(|| format!("Root-Verzeichnis {} nicht anlegbar", root.display()))?;
+        std::fs::create_dir_all(&root).with_context(|| {
+            crate::trf!(
+                "Root-Verzeichnis {} nicht anlegbar",
+                "Cannot create root directory {}",
+                root.display()
+            )
+        })?;
         let upload_dir = rc.upload_dir();
         if (p.tftp.enabled && p.tftp.allow_write) || (p.http.enabled && p.http.allow_upload) {
             std::fs::create_dir_all(&upload_dir).with_context(|| {
-                format!("Upload-Verzeichnis {} nicht anlegbar", upload_dir.display())
+                crate::trf!(
+                    "Upload-Verzeichnis {} nicht anlegbar",
+                    "Cannot create upload directory {}",
+                    upload_dir.display()
+                )
             })?;
         }
 
@@ -196,7 +224,10 @@ impl Supervisor {
             warn!(target: "core", "{w}");
         }
         for name in vfs.iso_names() {
-            info!(target: "core", "ISO eingebunden: /iso/{name}/");
+            info!(target: "core", "{}", crate::trf!(
+                "ISO eingebunden: /iso/{name}/",
+                "ISO mounted: /iso/{name}/"
+            ));
         }
         let boot_menu = (p.http.enabled && p.http.boot_menu).then(|| BootMenu {
             script: p.dhcp.boot.ipxe_script.clone(),
@@ -207,9 +238,13 @@ impl Supervisor {
             if !bootable.is_empty() {
                 info!(
                     target: "core",
-                    "Live-ISO erkannt ({}) – fehlt {}, wird ein Bootmenü erzeugt",
-                    bootable.join(", "),
-                    menu.script
+                    "{}",
+                    crate::trf!(
+                        "Live-ISO erkannt ({}) – fehlt {}, wird ein Bootmenü erzeugt",
+                        "Live ISO detected ({}) – if {} is missing, a boot menu is generated",
+                        bootable.join(", "),
+                        menu.script
+                    )
                 );
             }
         }
@@ -227,12 +262,18 @@ impl Supervisor {
         let mut ports = Vec::new();
         let mut record = |kind: ServiceKind, r: std::result::Result<String, String>| match r {
             Ok(addr) => {
-                info!(target: "core", "{kind} gestartet: {addr}");
+                info!(target: "core", "{}", crate::trf!(
+                    "{kind} gestartet: {addr}",
+                    "{kind} started: {addr}"
+                ));
                 state.set_status(kind, ServiceStatus::Running(addr.clone()));
                 report.started.push((kind, addr));
             }
             Err(e) => {
-                error!(target: "core", "{kind} konnte nicht starten: {e}");
+                error!(target: "core", "{}", crate::trf!(
+                    "{kind} konnte nicht starten: {e}",
+                    "{kind} failed to start: {e}"
+                ));
                 state.set_status(kind, ServiceStatus::Failed(e.clone()));
                 report.failed.push((kind, e));
             }
@@ -289,7 +330,10 @@ impl Supervisor {
                             Some(format!("http://{}:{}", effective_server_ip(p), p.http.port));
                         format!("tcp://{addr}")
                     }),
-                Err(e) => Err(format!("HTTP-Root ungültig: {e}")),
+                Err(e) => Err(crate::trf!(
+                    "HTTP-Root ungültig: {e}",
+                    "Invalid HTTP root: {e}"
+                )),
             };
             record(ServiceKind::Http, r);
         }
@@ -314,7 +358,7 @@ impl Supervisor {
                     format!(
                         "udp://{addr} ({}, windowsize ≤ {})",
                         if p.tftp.allow_write {
-                            "Lesen + Upload-Jail"
+                            crate::tr!("Lesen + Upload-Jail", "read + upload jail")
                         } else {
                             "read-only"
                         },
@@ -355,7 +399,11 @@ impl Supervisor {
             if p.interface.is_unspecified() {
                 warn!(
                     target: "dhcp",
-                    "DHCP an 0.0.0.0 gebunden – verwende {server_ip} als Server-Adresse. Für mehrere Netzwerkkarten bitte ein Interface wählen."
+                    "{}",
+                    crate::trf!(
+                        "DHCP an 0.0.0.0 gebunden – verwende {server_ip} als Server-Adresse. Für mehrere Netzwerkkarten bitte ein Interface wählen.",
+                        "DHCP bound to 0.0.0.0 – using {server_ip} as server address. With multiple network adapters, please select an interface."
+                    )
                 );
             }
             let device = net::find_interface(p.interface)
@@ -403,17 +451,30 @@ impl Supervisor {
         if p.auto_shutdown_minutes > 0 {
             let after = Duration::from_secs(u64::from(p.auto_shutdown_minutes) * 60);
             shutdown.arm(after);
-            info!(target: "core", "Auto-Shutdown in {}", format_remaining(after));
+            info!(target: "core", "{}", crate::trf!(
+                "Auto-Shutdown in {}",
+                "Auto-shutdown in {}",
+                format_remaining(after)
+            ));
         }
         if !filter.is_restricted() {
-            info!(target: "core", "Profil '{}' aktiv, Root: {}", rc.profile_name, root.display());
+            info!(target: "core", "{}", crate::trf!(
+                "Profil '{}' aktiv, Root: {}",
+                "Profile '{}' active, root: {}",
+                rc.profile_name,
+                root.display()
+            ));
         } else {
             info!(
                 target: "core",
-                "Profil '{}' aktiv, Root: {}, Client-Filter: {:?}",
-                rc.profile_name,
-                root.display(),
-                p.security.allowed_clients
+                "{}",
+                crate::trf!(
+                    "Profil '{}' aktiv, Root: {}, Client-Filter: {:?}",
+                    "Profile '{}' active, root: {}, client filter: {:?}",
+                    rc.profile_name,
+                    root.display(),
+                    p.security.allowed_clients
+                )
             );
         }
 
@@ -442,7 +503,7 @@ impl Supervisor {
             .await
         });
         self.state.mark_all_stopped();
-        info!(target: "core", "Alle Dienste gestoppt");
+        info!(target: "core", "{}", crate::tr!("Alle Dienste gestoppt", "All services stopped"));
     }
 
     /// Räumt auf, wenn der Auto-Shutdown zugeschlagen hat. Liefert `true`, wenn
@@ -474,10 +535,16 @@ impl Supervisor {
         if let Some(r) = lock(&self.run).as_ref() {
             if minutes == 0 {
                 r.shutdown.disarm();
-                info!(target: "core", "Auto-Shutdown deaktiviert");
+                info!(target: "core", "{}", crate::tr!(
+                    "Auto-Shutdown deaktiviert",
+                    "Auto-shutdown disabled"
+                ));
             } else {
                 r.shutdown.arm(Duration::from_secs(u64::from(minutes) * 60));
-                info!(target: "core", "Auto-Shutdown in {minutes} Minuten");
+                info!(target: "core", "{}", crate::trf!(
+                    "Auto-Shutdown in {minutes} Minuten",
+                    "Auto-shutdown in {minutes} minutes"
+                ));
             }
         }
     }
