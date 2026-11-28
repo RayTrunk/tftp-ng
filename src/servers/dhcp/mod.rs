@@ -286,7 +286,16 @@ impl DhcpServer {
             DhcpMode::Full => self.handle_full(&pkt, msg, mac, decision.as_ref()),
             DhcpMode::Proxy => self.handle_proxy(&pkt, msg, from_pxe_port, decision.as_ref()),
         };
-        let Some(reply) = reply else { return };
+        let Some(reply) = reply else {
+            debug!(
+                target: "dhcp",
+                "{} von {mac} ({src}{}, Server-ID {:?}, Netboot: {netboot}) ignoriert",
+                msg.label(),
+                if from_pxe_port { ", Port 4011" } else { "" },
+                pkt.server_id()
+            );
+            return;
+        };
         let reply_type = reply.message_type().unwrap_or(MessageType::Ack);
         let dest = destination(&pkt, reply_type, src, from_pxe_port);
         let sock = if from_pxe_port {
