@@ -151,7 +151,7 @@ fn http_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.label(crate::tr!("Bootmenü", "Boot menu"));
                 ui.checkbox(&mut p.http.boot_menu, crate::tr!("für Live-ISOs erzeugen", "generate for live ISOs"))
                     .on_hover_text(crate::trf!(
-                        "Fehlt {} im Root-Verzeichnis, wird ein iPXE-Menü für die eingebundenen                          Live-ISOs (Debian-Live-Aufbau) ausgeliefert. Eine eigene Datei hat Vorrang.", "If {} is missing from the root directory, an iPXE menu for the mounted live ISOs (Debian live layout) is served. Your own file takes precedence.",
+                        "Fehlt {} im Root-Verzeichnis, wird ein iPXE-Menü für die eingebundenen Live-ISOs (Debian-Live-Aufbau) ausgeliefert. Eine eigene Datei hat Vorrang.", "If {} is missing from the root directory, an iPXE menu for the mounted live ISOs (Debian live layout) is served. Your own file takes precedence.",
                         p.dhcp.boot.ipxe_script
                     ));
                 ui.end_row();
