@@ -1,0 +1,493 @@
+//! Startet/stoppt alle Dienste eines Profils und verwaltet den Auto-Shutdown.
+//! Wird vom Headless-Modus und von der GUI gemeinsam genutzt.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use tokio::runtime::Handle;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use tracing::{error, info, warn};
+
+use crate::config::{DhcpMode, Profile};
+use crate::logging::LogBuffer;
+use crate::net;
+use crate::security::ClientFilter;
+use crate::servers::ServiceKind;
+use crate::servers::dhcp::{DhcpContext, DhcpServer, PXE_PORT, SERVER_PORT};
+use crate::servers::http::{HttpContext, HttpServer};
+use crate::servers::syslog::SyslogServer;
+use crate::servers::tftp::{TftpContext, TftpServer};
+use crate::shutdown::{ShutdownController, format_remaining};
+use crate::state::{ServiceStatus, SharedState, lock};
+use crate::vfs::Vfs;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proto {
+    Udp,
+    Tcp,
+}
+
+/// Was gestartet werden soll.
+#[derive(Debug, Clone)]
+pub struct RunConfig {
+    pub profile_name: String,
+    pub profile: Profile,
+    /// Basis für relative Pfade (Verzeichnis der Konfigurationsdatei).
+    pub base_dir: PathBuf,
+}
+
+impl RunConfig {
+    pub fn root_dir(&self) -> PathBuf {
+        self.profile.resolved_root(&self.base_dir)
+    }
+
+    pub fn upload_dir(&self) -> PathBuf {
+        self.profile.resolved_upload_dir(&self.base_dir)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct StartReport {
+    pub started: Vec<(ServiceKind, String)>,
+    pub failed: Vec<(ServiceKind, String)>,
+}
+
+struct Running {
+    shutdown: ShutdownController,
+    tasks: Vec<JoinHandle<()>>,
+    ports: Vec<(Proto, u16)>,
+}
+
+pub struct Supervisor {
+    rt: Handle,
+    pub state: Arc<SharedState>,
+    pub logs: LogBuffer,
+    run: Mutex<Option<Running>>,
+}
+
+/// Ermittelt die Server-Adresse, wenn auf `0.0.0.0` gebunden wird.
+pub fn effective_server_ip(profile: &Profile) -> Ipv4Addr {
+    if !profile.interface.is_unspecified() {
+        return profile.interface;
+    }
+    let list = net::list_ipv4_interfaces().unwrap_or_default();
+    // Im Full-Modus das Interface wählen, in dessen Netz der Pool liegt.
+    if profile.dhcp.mode == DhcpMode::Full
+        && let Some(i) = list
+            .iter()
+            .find(|i| !i.is_loopback && i.contains(profile.dhcp.pool_start))
+    {
+        return i.addr;
+    }
+    list.iter()
+        .find(|i| !i.is_loopback)
+        .map(|i| i.addr)
+        .unwrap_or(Ipv4Addr::LOCALHOST)
+}
+
+fn bind_hint(e: &std::io::Error, port: u16) -> String {
+    match e.kind() {
+        std::io::ErrorKind::AddrInUse => format!("Port {port} ist bereits belegt ({e})"),
+        std::io::ErrorKind::PermissionDenied if cfg!(unix) && port < 1024 => {
+            format!(
+                "Keine Berechtigung für Port {port} – Root oder CAP_NET_BIND_SERVICE nötig ({e})"
+            )
+        }
+        std::io::ErrorKind::PermissionDenied => format!("Zugriff auf Port {port} verweigert ({e})"),
+        std::io::ErrorKind::AddrNotAvailable => format!("Interface-Adresse nicht vorhanden ({e})"),
+        _ => e.to_string(),
+    }
+}
+
+impl Supervisor {
+    pub fn new(rt: Handle, logs: LogBuffer) -> Self {
+        Self {
+            rt,
+            state: SharedState::new(),
+            logs,
+            run: Mutex::new(None),
+        }
+    }
+
+    pub fn runtime(&self) -> &Handle {
+        &self.rt
+    }
+
+    /// Startet alle aktivierten Dienste. Ein laufender Satz wird vorher gestoppt.
+    /// Einzelne Bind-Fehler brechen nicht ab, sondern landen im [`StartReport`].
+    pub fn start(&self, rc: &RunConfig) -> Result<StartReport> {
+        self.stop();
+        let p = &rc.profile;
+        p.validate().context("Profil ungültig")?;
+
+        let root = rc.root_dir();
+        std::fs::create_dir_all(&root)
+            .with_context(|| format!("Root-Verzeichnis {} nicht anlegbar", root.display()))?;
+        let upload_dir = rc.upload_dir();
+        if (p.tftp.enabled && p.tftp.allow_write) || (p.http.enabled && p.http.allow_upload) {
+            std::fs::create_dir_all(&upload_dir).with_context(|| {
+                format!("Upload-Verzeichnis {} nicht anlegbar", upload_dir.display())
+            })?;
+        }
+
+        let templates = if p.templates.enabled {
+            p.templates.rules.clone()
+        } else {
+            Vec::new()
+        };
+        let (vfs, warnings) = Vfs::new(&root, &p.iso_mounts, templates)?;
+        for w in warnings {
+            warn!(target: "core", "{w}");
+        }
+        for name in vfs.iso_names() {
+            info!(target: "core", "ISO eingebunden: /iso/{name}/");
+        }
+        let vfs = Arc::new(vfs);
+        let filter = ClientFilter::new(p.security.allowed_clients.clone());
+        let bind_ip = IpAddr::V4(p.interface);
+        let shutdown = ShutdownController::new();
+        let state = self.state.clone();
+
+        let _guard = self.rt.enter();
+        let mut report = StartReport::default();
+        let mut tasks = vec![shutdown.spawn_timer()];
+        let mut ports = Vec::new();
+        let mut record = |kind: ServiceKind, r: std::result::Result<String, String>| match r {
+            Ok(addr) => {
+                info!(target: "core", "{kind} gestartet: {addr}");
+                state.set_status(kind, ServiceStatus::Running(addr.clone()));
+                report.started.push((kind, addr));
+            }
+            Err(e) => {
+                error!(target: "core", "{kind} konnte nicht starten: {e}");
+                state.set_status(kind, ServiceStatus::Failed(e.clone()));
+                report.failed.push((kind, e));
+            }
+        };
+
+        for kind in ServiceKind::ALL {
+            self.state.set_status(kind, ServiceStatus::Stopped);
+        }
+
+        let mut http_base = None;
+        if p.http.enabled {
+            let ctx = HttpContext {
+                vfs: vfs.clone(),
+                upload_dir: upload_dir.clone(),
+                allow_upload: p.http.allow_upload,
+                allow_overwrite: p.allow_overwrite,
+                filter: filter.clone(),
+                state: self.state.clone(),
+            };
+            let http_vfs = match &p.http.root_dir {
+                Some(dir) => {
+                    let dir = if dir.is_absolute() {
+                        dir.clone()
+                    } else {
+                        rc.base_dir.join(dir)
+                    };
+                    let rules = if p.templates.enabled {
+                        p.templates.rules.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    Vfs::new(&dir, &p.iso_mounts, rules).map(|(v, _)| Arc::new(v))
+                }
+                None => Ok(vfs.clone()),
+            };
+            let r = match http_vfs {
+                Ok(v) => self
+                    .rt
+                    .block_on(HttpServer::bind(
+                        SocketAddr::new(bind_ip, p.http.port),
+                        HttpContext { vfs: v, ..ctx },
+                    ))
+                    .map_err(|e| bind_hint(&e, p.http.port))
+                    .map(|srv| {
+                        let addr = srv.local_addr().map(|a| a.to_string()).unwrap_or_default();
+                        tasks.push(self.rt.spawn(srv.run(shutdown.token())));
+                        ports.push((Proto::Tcp, p.http.port));
+                        http_base =
+                            Some(format!("http://{}:{}", effective_server_ip(p), p.http.port));
+                        format!("tcp://{addr}")
+                    }),
+                Err(e) => Err(format!("HTTP-Root ungültig: {e}")),
+            };
+            record(ServiceKind::Http, r);
+        }
+
+        if p.tftp.enabled {
+            let ctx = TftpContext {
+                cfg: p.tftp.clone(),
+                vfs: vfs.clone(),
+                upload_dir: upload_dir.clone(),
+                allow_overwrite: p.allow_overwrite,
+                filter: filter.clone(),
+                state: self.state.clone(),
+            };
+            let r = self
+                .rt
+                .block_on(TftpServer::bind(SocketAddr::new(bind_ip, p.tftp.port), ctx))
+                .map_err(|e| bind_hint(&e, p.tftp.port))
+                .map(|srv| {
+                    let addr = srv.local_addr().map(|a| a.to_string()).unwrap_or_default();
+                    tasks.push(self.rt.spawn(srv.run(shutdown.token())));
+                    ports.push((Proto::Udp, p.tftp.port));
+                    format!(
+                        "udp://{addr} ({}, windowsize ≤ {})",
+                        if p.tftp.allow_write {
+                            "Lesen + Upload-Jail"
+                        } else {
+                            "read-only"
+                        },
+                        p.tftp.max_windowsize
+                    )
+                });
+            record(ServiceKind::Tftp, r);
+        }
+
+        if p.syslog.enabled {
+            let save = p.syslog.save_file.as_ref().map(|f| {
+                if f.is_absolute() {
+                    f.clone()
+                } else {
+                    rc.base_dir.join(f)
+                }
+            });
+            let r = self
+                .rt
+                .block_on(SyslogServer::bind(
+                    SocketAddr::new(bind_ip, p.syslog.port),
+                    self.state.clone(),
+                    filter.clone(),
+                    save,
+                ))
+                .map_err(|e| bind_hint(&e, p.syslog.port))
+                .map(|srv| {
+                    let addr = srv.local_addr().map(|a| a.to_string()).unwrap_or_default();
+                    tasks.push(self.rt.spawn(srv.run(shutdown.token())));
+                    ports.push((Proto::Udp, p.syslog.port));
+                    format!("udp://{addr}")
+                });
+            record(ServiceKind::Syslog, r);
+        }
+
+        if p.dhcp.enabled {
+            let server_ip = effective_server_ip(p);
+            if p.interface.is_unspecified() {
+                warn!(
+                    target: "dhcp",
+                    "DHCP an 0.0.0.0 gebunden – verwende {server_ip} als Server-Adresse. Für mehrere Netzwerkkarten bitte ein Interface wählen."
+                );
+            }
+            let device = net::find_interface(p.interface)
+                .ok()
+                .flatten()
+                .map(|i| i.name);
+            let ctx = DhcpContext {
+                cfg: p.dhcp.clone(),
+                server_ip,
+                bind_ip: p.interface,
+                device,
+                http_base: http_base.clone(),
+                state: self.state.clone(),
+            };
+            let r = DhcpServer::bind(ctx)
+                .map_err(|e| bind_hint(&e, SERVER_PORT))
+                .map(|srv| {
+                    let desc = srv.describe();
+                    tasks.push(self.rt.spawn(srv.run(shutdown.token())));
+                    ports.push((Proto::Udp, SERVER_PORT));
+                    if p.dhcp.mode == DhcpMode::Proxy {
+                        ports.push((Proto::Udp, PXE_PORT));
+                    }
+                    desc
+                });
+            record(ServiceKind::Dhcp, r);
+        }
+
+        if p.auto_shutdown_minutes > 0 {
+            let after = Duration::from_secs(u64::from(p.auto_shutdown_minutes) * 60);
+            shutdown.arm(after);
+            info!(target: "core", "Auto-Shutdown in {}", format_remaining(after));
+        }
+        if !filter.is_restricted() {
+            info!(target: "core", "Profil '{}' aktiv, Root: {}", rc.profile_name, root.display());
+        } else {
+            info!(
+                target: "core",
+                "Profil '{}' aktiv, Root: {}, Client-Filter: {:?}",
+                rc.profile_name,
+                root.display(),
+                p.security.allowed_clients
+            );
+        }
+
+        *lock(&self.run) = Some(Running {
+            shutdown,
+            tasks,
+            ports,
+        });
+        Ok(report)
+    }
+
+    /// Stoppt alle Dienste und wartet kurz auf deren Ende.
+    pub fn stop(&self) {
+        let Some(running) = lock(&self.run).take() else {
+            return;
+        };
+        running.shutdown.shutdown_now();
+        let tasks = running.tasks;
+        let _ = self.rt.block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                futures_util::future::join_all(tasks),
+            )
+            .await
+        });
+        self.state.mark_all_stopped();
+        info!(target: "core", "Alle Dienste gestoppt");
+    }
+
+    /// Räumt auf, wenn der Auto-Shutdown zugeschlagen hat. Liefert `true`, wenn
+    /// dabei gestoppt wurde (GUI ruft das zyklisch auf).
+    pub fn poll(&self) -> bool {
+        let fired = lock(&self.run)
+            .as_ref()
+            .is_some_and(|r| r.shutdown.is_shutdown());
+        if fired {
+            self.stop();
+        }
+        fired
+    }
+
+    pub fn is_running(&self) -> bool {
+        lock(&self.run)
+            .as_ref()
+            .is_some_and(|r| !r.shutdown.is_shutdown())
+    }
+
+    pub fn remaining(&self) -> Option<Duration> {
+        lock(&self.run)
+            .as_ref()
+            .and_then(|r| r.shutdown.remaining())
+    }
+
+    /// Countdown zur Laufzeit ändern (`0` = aus).
+    pub fn set_auto_shutdown(&self, minutes: u32) {
+        if let Some(r) = lock(&self.run).as_ref() {
+            if minutes == 0 {
+                r.shutdown.disarm();
+                info!(target: "core", "Auto-Shutdown deaktiviert");
+            } else {
+                r.shutdown.arm(Duration::from_secs(u64::from(minutes) * 60));
+                info!(target: "core", "Auto-Shutdown in {minutes} Minuten");
+            }
+        }
+    }
+
+    /// Token, das bei Stopp oder Auto-Shutdown abbricht (für den Headless-Modus).
+    pub fn token(&self) -> Option<CancellationToken> {
+        lock(&self.run).as_ref().map(|r| r.shutdown.token())
+    }
+
+    /// Von tftp-NG selbst belegte Ports (für den Port-Check der Diagnose).
+    pub fn own_ports(&self) -> Vec<(Proto, u16)> {
+        lock(&self.run)
+            .as_ref()
+            .map(|r| r.ports.clone())
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for Supervisor {
+    fn drop(&mut self) {
+        if let Some(r) = lock(&self.run).take() {
+            r.shutdown.shutdown_now();
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_stop_and_auto_shutdown() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile = Profile::default();
+        profile.interface = Ipv4Addr::LOCALHOST;
+        profile.tftp.port = free_udp_port();
+        profile.syslog.enabled = true;
+        profile.syslog.port = free_udp_port();
+        let rc = RunConfig {
+            profile_name: "test".into(),
+            profile,
+            base_dir: dir.path().to_path_buf(),
+        };
+
+        let sup = Supervisor::new(rt.handle().clone(), LogBuffer::new(16));
+        let report = sup.start(&rc).unwrap();
+        assert_eq!(report.failed, vec![]);
+        assert_eq!(report.started.len(), 2);
+        assert!(sup.is_running());
+        assert!(matches!(
+            sup.state.status(ServiceKind::Tftp),
+            ServiceStatus::Running(_)
+        ));
+        assert_eq!(sup.own_ports().len(), 2);
+
+        sup.stop();
+        assert!(!sup.is_running());
+        assert_eq!(sup.state.status(ServiceKind::Tftp), ServiceStatus::Stopped);
+
+        // Port ist wieder frei → zweiter Start klappt.
+        assert!(sup.start(&rc).unwrap().failed.is_empty());
+        sup.stop();
+    }
+
+    #[test]
+    fn bind_conflict_is_reported_not_fatal() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut profile = Profile::default();
+        profile.interface = Ipv4Addr::LOCALHOST;
+        profile.tftp.port = blocker.local_addr().unwrap().port();
+        let rc = RunConfig {
+            profile_name: "t".into(),
+            profile,
+            base_dir: dir.path().to_path_buf(),
+        };
+        let sup = Supervisor::new(rt.handle().clone(), LogBuffer::new(16));
+        let report = sup.start(&rc).unwrap();
+        assert_eq!(report.failed.len(), 1);
+        assert!(matches!(
+            sup.state.status(ServiceKind::Tftp),
+            ServiceStatus::Failed(_)
+        ));
+        sup.stop();
+    }
+
+    fn free_udp_port() -> u16 {
+        std::net::UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
+}

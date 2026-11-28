@@ -1,0 +1,10 @@
+# Statisch gelinkte C-Runtime unter Windows → keine VC++-Redistributable nötig.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# Linux: vollständig statisch über musl bauen:
+#   rustup target add x86_64-unknown-linux-musl
+#   cargo build --release --target x86_64-unknown-linux-musl

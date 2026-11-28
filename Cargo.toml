@@ -1,0 +1,57 @@
+[package]
+name = "tftp-ng"
+version = "0.1.0"
+edition = "2024"
+description = "tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server mit GUI und Headless-Modus"
+license = "MIT OR Apache-2.0"
+keywords = ["tftp", "pxe", "dhcp", "syslog", "netboot"]
+categories = ["network-programming", "command-line-utilities"]
+
+[[bin]]
+name = "tftp-ng"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6.10", features = ["derive"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"], optional = true }
+egui_extras = { version = "0.37", default-features = false, optional = true }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+if-addrs = "0.15.0"
+ipnet = { version = "2.12.2", features = ["serde"] }
+resvg = { version = "0.50.0", default-features = false, optional = true }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal", "pollster"], optional = true }
+serde = { version = "1.0.229", features = ["derive"] }
+socket2 = { version = "0.6.5", features = ["all"] }
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "fs", "io-util"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
+toml = "1.2.3"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "registry"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["test-util", "rt", "macros", "time"] }
+
+# Kleine, schnelle Single-Binary für den Portable-Betrieb.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[features]
+default = ["gui"]
+# Grafische Oberfläche. Für einen rein headless, vollständig statischen
+# Linux-Build (musl): `cargo build --release --no-default-features`.
+gui = ["dep:eframe", "dep:egui_extras", "dep:resvg", "dep:rfd"]
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1"

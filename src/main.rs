@@ -1,0 +1,139 @@
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use anyhow::Result;
+use clap::Parser;
+use tracing::info;
+
+use tftp_ng::cli::Cli;
+use tftp_ng::config::{Config, default_config_path};
+use tftp_ng::diag::{self, Level};
+use tftp_ng::supervisor::{RunConfig, Supervisor};
+use tftp_ng::{DISPLAY_NAME, VERSION, app, logging, net};
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("{DISPLAY_NAME}: Fehler: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Wurde die Exe per Doppelklick gestartet, gehört das Konsolenfenster nur uns –
+/// im GUI-Modus wird es dann geschlossen. Aus einem Terminal gestartet bleibt es.
+#[cfg(all(windows, feature = "gui"))]
+fn release_own_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    let mut pids = [0u32; 2];
+    // SAFETY: Puffer und Länge passen zusammen; beide Funktionen haben keine weiteren Vorbedingungen.
+    unsafe {
+        if GetConsoleProcessList(pids.as_mut_ptr(), pids.len() as u32) == 1 {
+            FreeConsole();
+        }
+    }
+}
+
+fn run() -> Result<ExitCode> {
+    let started = std::time::Instant::now();
+    let cli = Cli::parse();
+
+    if cli.list_interfaces {
+        for iface in net::list_ipv4_interfaces()? {
+            println!(
+                "{iface}{}",
+                if iface.is_loopback {
+                    "  [loopback]"
+                } else {
+                    ""
+                }
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let config_path = cli.config.clone().unwrap_or_else(default_config_path);
+    let mut loaded = Config::load_or_create(&config_path)?;
+
+    if cli.list_profiles {
+        for (name, p) in &loaded.config.profiles {
+            let marker = if *name == loaded.config.active_profile {
+                "*"
+            } else {
+                " "
+            };
+            println!("{marker} {name:<20} {}", p.description);
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let (profile_name, profile) = loaded.config.profile(cli.profile.as_deref())?;
+    let (profile_name, mut profile) = (profile_name.to_string(), profile.clone());
+    cli.apply_overrides(&mut profile)?;
+
+    let gui = cfg!(feature = "gui") && !cli.headless && !cli.probe;
+    #[cfg(all(windows, feature = "gui"))]
+    if gui {
+        release_own_console();
+    }
+
+    let logs = logging::init(
+        profile.resolved_log_file(loaded.base_dir()).as_deref(),
+        cli.verbose,
+    )?;
+    info!(target: "core", "{DISPLAY_NAME} {VERSION}");
+    if loaded.created {
+        info!(target: "core", "Standardkonfiguration angelegt: {}", loaded.path.display());
+    } else {
+        info!(target: "core", "Konfiguration: {}", loaded.path.display());
+    }
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("tftp-ng")
+        .build()?;
+
+    if cli.probe {
+        let report = runtime.block_on(diag::run_probe(&profile, &[]));
+        println!("\n{DISPLAY_NAME} Self-Check (Profil '{profile_name}')\n");
+        print!("{report}");
+        return Ok(match report.worst() {
+            Level::Error => ExitCode::from(2),
+            Level::Warn => ExitCode::from(1),
+            _ => ExitCode::SUCCESS,
+        });
+    }
+
+    let supervisor = Arc::new(Supervisor::new(runtime.handle().clone(), logs));
+    let base_dir = loaded.base_dir().to_path_buf();
+
+    if !gui {
+        let rc = RunConfig {
+            profile_name,
+            profile,
+            base_dir,
+        };
+        app::run_headless(&supervisor, &rc)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    #[cfg(feature = "gui")]
+    {
+        // CLI-Overrides gelten für die Sitzung; gespeichert wird erst per Klick auf „Speichern“.
+        loaded.config.profiles.insert(profile_name.clone(), profile);
+        let init = tftp_ng::gui::GuiInit {
+            started,
+            config: loaded.config,
+            config_path: loaded.path,
+            profile_name,
+            supervisor: supervisor.clone(),
+        };
+        let result = tftp_ng::gui::run(init);
+        supervisor.stop();
+        result?;
+    }
+    #[cfg(not(feature = "gui"))]
+    let _ = (&mut loaded, started);
+    Ok(ExitCode::SUCCESS)
+}

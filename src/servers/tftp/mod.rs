@@ -1,0 +1,469 @@
+//! TFTP-Server: RFC 1350, Option-Negotiation (RFC 2347–2349), `windowsize` (RFC 7440),
+//! Read-Only als Standard und Write-Jail für Uploads.
+
+pub mod client;
+pub mod options;
+pub mod packet;
+pub mod transfer;
+
+use std::collections::HashSet;
+use std::io::Cursor;
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tokio::io::BufWriter;
+use tokio::net::UdpSocket;
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, info, warn};
+
+use crate::config::TftpConfig;
+use crate::security::ClientFilter;
+use crate::servers::ServiceKind;
+use crate::state::{Direction, SharedState, lock};
+use crate::vfs::{BoxReader, ClientInfo, Vfs, VfsError, resolve_upload};
+use options::{Limits, negotiate};
+use packet::{ErrorCode, Mode, Packet, Request, encode_ack, encode_error, encode_oack};
+use transfer::{
+    NetasciiDecoder, Params, TransferError, dally, receive_stream, send_stream, to_netascii,
+};
+
+/// netascii-Dateien werden zur Umwandlung komplett geladen – daher begrenzt.
+const MAX_NETASCII_SIZE: u64 = 32 * 1024 * 1024;
+
+#[derive(Debug, Clone)]
+pub struct TftpContext {
+    pub cfg: TftpConfig,
+    pub vfs: Arc<Vfs>,
+    pub upload_dir: PathBuf,
+    pub allow_overwrite: bool,
+    pub filter: ClientFilter,
+    pub state: Arc<SharedState>,
+}
+
+impl TftpContext {
+    fn limits(&self) -> Limits {
+        Limits {
+            max_blksize: self.cfg.max_blksize,
+            max_windowsize: self.cfg.max_windowsize,
+            default_timeout: Duration::from_secs(u64::from(self.cfg.timeout_secs.max(1))),
+        }
+    }
+}
+
+pub struct TftpServer {
+    socket: UdpSocket,
+    ctx: Arc<TftpContext>,
+    active: Arc<Mutex<HashSet<SocketAddr>>>,
+}
+
+impl TftpServer {
+    pub async fn bind(addr: SocketAddr, ctx: TftpContext) -> std::io::Result<Self> {
+        let socket = UdpSocket::bind(addr).await?;
+        Ok(Self {
+            socket,
+            ctx: Arc::new(ctx),
+            active: Arc::default(),
+        })
+    }
+
+    pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+
+    pub async fn run(self, token: CancellationToken) {
+        let mut buf = vec![0u8; 65536];
+        let bind_ip = self
+            .socket
+            .local_addr()
+            .map(|a| a.ip())
+            .unwrap_or(IpAddr::from([0, 0, 0, 0]));
+        loop {
+            let (n, peer) = tokio::select! {
+                _ = token.cancelled() => break,
+                r = self.socket.recv_from(&mut buf) => match r {
+                    Ok(v) => v,
+                    Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => continue,
+                    Err(e) => {
+                        warn!(target: "tftp", "Empfangsfehler: {e}");
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        continue;
+                    }
+                },
+            };
+            self.dispatch(&buf[..n], peer, bind_ip, &token).await;
+        }
+        info!(target: "tftp", "TFTP-Server gestoppt");
+    }
+
+    async fn dispatch(
+        &self,
+        raw: &[u8],
+        peer: SocketAddr,
+        bind_ip: IpAddr,
+        token: &CancellationToken,
+    ) {
+        let (req, write) = match Packet::parse(raw) {
+            Ok(Packet::Rrq(r)) => (r, false),
+            Ok(Packet::Wrq(r)) => (r, true),
+            Ok(other) => {
+                debug!(target: "tftp", "Unerwartetes Paket von {peer} auf dem Server-Port: {other:?}");
+                return;
+            }
+            Err(e) => {
+                warn!(target: "tftp", "Ungültige Anfrage von {peer}: {e}");
+                let _ = self
+                    .socket
+                    .send_to(&encode_error(ErrorCode::IllegalOperation, e.0), peer)
+                    .await;
+                return;
+            }
+        };
+
+        if !self.ctx.filter.is_allowed(peer.ip()) {
+            warn!(target: "tftp", "Anfrage von {peer} abgelehnt (Client-Filter): {}", req.filename);
+            let _ = self
+                .socket
+                .send_to(
+                    &encode_error(ErrorCode::AccessViolation, "Access denied"),
+                    peer,
+                )
+                .await;
+            return;
+        }
+
+        // Wiederholte RRQ/WRQ desselben Clients (z. B. OACK verloren) nicht doppelt bedienen.
+        if !lock(&self.active).insert(peer) {
+            debug!(target: "tftp", "Doppelte Anfrage von {peer} ignoriert");
+            return;
+        }
+
+        let ctx = self.ctx.clone();
+        let active = self.active.clone();
+        let token = token.child_token();
+        tokio::spawn(async move {
+            session(&ctx, peer, req, write, bind_ip, &token).await;
+            lock(&active).remove(&peer);
+        });
+    }
+}
+
+async fn session(
+    ctx: &TftpContext,
+    peer: SocketAddr,
+    req: Request,
+    write: bool,
+    bind_ip: IpAddr,
+    token: &CancellationToken,
+) {
+    // Eigener Socket pro Transfer (neue TID, RFC 1350); `connect` filtert fremde Pakete.
+    let sock = match UdpSocket::bind(SocketAddr::new(bind_ip, 0)).await {
+        Ok(s) => s,
+        Err(e) => {
+            warn!(target: "tftp", "Kein Transfer-Socket für {peer}: {e}");
+            return;
+        }
+    };
+    if let Err(e) = sock.connect(peer).await {
+        warn!(target: "tftp", "Verbindung zu {peer} fehlgeschlagen: {e}");
+        return;
+    }
+    let server_ip = sock.local_addr().map(|a| a.ip()).unwrap_or(bind_ip);
+    if write {
+        write_session(ctx, &sock, peer, req, token).await;
+    } else {
+        read_session(ctx, &sock, peer, server_ip, req, token).await;
+    }
+}
+
+fn vfs_reply(e: &VfsError) -> Vec<u8> {
+    match e {
+        VfsError::NotFound => encode_error(ErrorCode::FileNotFound, "File not found"),
+        VfsError::Denied(_) => encode_error(ErrorCode::AccessViolation, "Access violation"),
+        VfsError::AlreadyExists => encode_error(ErrorCode::FileExists, "File already exists"),
+        VfsError::Io(io) if io.kind() == std::io::ErrorKind::StorageFull => {
+            encode_error(ErrorCode::DiskFull, "Disk full")
+        }
+        VfsError::Io(_) => encode_error(ErrorCode::Undefined, "I/O error"),
+    }
+}
+
+fn format_rate(bytes: u64, elapsed: Duration) -> String {
+    let secs = elapsed.as_secs_f64().max(0.001);
+    format!(
+        "{} in {:.2} s ({}/s)",
+        human_bytes(bytes),
+        secs,
+        human_bytes((bytes as f64 / secs) as u64)
+    )
+}
+
+/// Menschenlesbare Byte-Angabe (binäre Präfixe).
+pub fn human_bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut v = n as f64;
+    let mut u = 0;
+    while v >= 1024.0 && u < UNITS.len() - 1 {
+        v /= 1024.0;
+        u += 1;
+    }
+    if u == 0 {
+        format!("{n} B")
+    } else {
+        format!("{v:.1} {}", UNITS[u])
+    }
+}
+
+async fn read_session(
+    ctx: &TftpContext,
+    sock: &UdpSocket,
+    peer: SocketAddr,
+    server_ip: IpAddr,
+    req: Request,
+    token: &CancellationToken,
+) {
+    let client = ClientInfo {
+        client_ip: peer.ip(),
+        server_ip,
+        mac: match peer.ip() {
+            IpAddr::V4(v4) => ctx.state.clients.mac_for_ip(v4),
+            IpAddr::V6(_) => None,
+        },
+    };
+    let content = match ctx.vfs.lookup_file(&req.filename, &client) {
+        Ok(c) => c,
+        Err(e) => {
+            warn!(target: "tftp", "RRQ {} von {peer}: {e}", req.filename);
+            let _ = sock.send(&vfs_reply(&e)).await;
+            return;
+        }
+    };
+
+    let opened: std::io::Result<(BoxReader, u64)> = async {
+        if req.mode == Mode::NetAscii {
+            let data = to_netascii(&content.read_all(MAX_NETASCII_SIZE).await?);
+            let len = data.len() as u64;
+            Ok((Box::new(Cursor::new(data)) as BoxReader, len))
+        } else {
+            Ok((content.open(0).await?, content.len))
+        }
+    }
+    .await;
+    let (mut reader, len) = match opened {
+        Ok(v) => v,
+        Err(e) => {
+            warn!(target: "tftp", "RRQ {} von {peer}: Datei nicht lesbar: {e}", req.filename);
+            let _ = sock
+                .send(&encode_error(ErrorCode::Undefined, "I/O error"))
+                .await;
+            return;
+        }
+    };
+
+    let neg = negotiate(&req.options, &ctx.limits(), Some(len));
+    info!(
+        target: "tftp",
+        "RRQ {} von {peer} ({}, blksize={}, windowsize={}{})",
+        req.filename,
+        human_bytes(len),
+        neg.blksize,
+        neg.windowsize,
+        if content.kind == crate::vfs::ContentKind::Template { ", Template" } else { "" }
+    );
+
+    let transfer = ctx.state.transfers.begin(
+        ServiceKind::Tftp,
+        Direction::Download,
+        peer,
+        &req.filename,
+        Some(len),
+    );
+    let params = Params {
+        blksize: neg.blksize,
+        windowsize: neg.windowsize,
+        timeout: neg.timeout,
+        retries: ctx.cfg.retries,
+    };
+    let oack = (!neg.oack.is_empty()).then(|| encode_oack(&neg.oack));
+    let started = Instant::now();
+    let result = send_stream(
+        sock,
+        &mut reader,
+        &params,
+        oack.as_deref(),
+        &|n| transfer.add_bytes(n),
+        token,
+    )
+    .await;
+    finish(
+        &transfer,
+        sock,
+        peer,
+        &req.filename,
+        "gesendet",
+        started,
+        result,
+    )
+    .await;
+}
+
+async fn write_session(
+    ctx: &TftpContext,
+    sock: &UdpSocket,
+    peer: SocketAddr,
+    req: Request,
+    token: &CancellationToken,
+) {
+    if !ctx.cfg.allow_write {
+        warn!(target: "tftp", "WRQ {} von {peer} abgelehnt: Server ist read-only", req.filename);
+        let _ = sock
+            .send(&encode_error(
+                ErrorCode::AccessViolation,
+                "Write access disabled",
+            ))
+            .await;
+        return;
+    }
+    let target = match resolve_upload(&ctx.upload_dir, &req.filename, ctx.allow_overwrite) {
+        Ok(t) => t,
+        Err(e) => {
+            warn!(target: "tftp", "WRQ {} von {peer}: {e}", req.filename);
+            let _ = sock.send(&vfs_reply(&e)).await;
+            return;
+        }
+    };
+    let parent = target
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ctx.upload_dir.clone());
+    let temp = match tempfile::Builder::new()
+        .prefix(".tftp-ng-")
+        .suffix(".part")
+        .tempfile_in(&parent)
+    {
+        Ok(t) => t,
+        Err(e) => {
+            warn!(target: "tftp", "WRQ {} von {peer}: Temporärdatei nicht anlegbar: {e}", req.filename);
+            let _ = sock
+                .send(&encode_error(ErrorCode::Undefined, "I/O error"))
+                .await;
+            return;
+        }
+    };
+    let file = match temp.reopen() {
+        Ok(f) => tokio::fs::File::from_std(f),
+        Err(e) => {
+            warn!(target: "tftp", "WRQ {}: {e}", req.filename);
+            return;
+        }
+    };
+
+    let neg = negotiate(&req.options, &ctx.limits(), None);
+    info!(
+        target: "tftp",
+        "WRQ {} von {peer} → {} (blksize={}, windowsize={})",
+        req.filename,
+        target.display(),
+        neg.blksize,
+        neg.windowsize
+    );
+    let initial = if neg.oack.is_empty() {
+        encode_ack(0).to_vec()
+    } else {
+        encode_oack(&neg.oack)
+    };
+    let transfer = ctx.state.transfers.begin(
+        ServiceKind::Tftp,
+        Direction::Upload,
+        peer,
+        &req.filename,
+        neg.tsize,
+    );
+    let params = Params {
+        blksize: neg.blksize,
+        windowsize: neg.windowsize,
+        timeout: neg.timeout,
+        retries: ctx.cfg.retries,
+    };
+    let mut writer = BufWriter::new(file);
+    let mut decoder = (req.mode == Mode::NetAscii).then(NetasciiDecoder::default);
+    let started = Instant::now();
+    let received = receive_stream(
+        sock,
+        &mut writer,
+        &params,
+        Some(initial),
+        None,
+        decoder.as_mut(),
+        &|n| transfer.add_bytes(n),
+        token,
+    )
+    .await;
+    drop(writer);
+
+    let result = match received {
+        Ok(r) => {
+            let persisted = if ctx.allow_overwrite {
+                temp.persist(&target).map(|_| ())
+            } else {
+                temp.persist_noclobber(&target).map(|_| ())
+            };
+            match persisted {
+                Ok(()) => {
+                    // Erst nach dem Speichern auf eine evtl. Wiederholung des letzten Blocks warten.
+                    dally(sock, r.last_block, params.timeout, token).await;
+                    Ok(r.bytes)
+                }
+                Err(e) => Err(TransferError::Io(e.error)),
+            }
+        }
+        Err(e) => Err(e),
+    };
+    finish(
+        &transfer,
+        sock,
+        peer,
+        &req.filename,
+        "empfangen",
+        started,
+        result,
+    )
+    .await;
+}
+
+async fn finish(
+    transfer: &crate::state::Transfer,
+    sock: &UdpSocket,
+    peer: SocketAddr,
+    file: &str,
+    verb: &str,
+    started: Instant,
+    result: Result<u64, TransferError>,
+) {
+    match result {
+        Ok(bytes) => {
+            info!(target: "tftp", "{file} an/von {peer} {verb}: {}", format_rate(bytes, started.elapsed()));
+            transfer.finish(Ok(()));
+        }
+        Err(e) => {
+            warn!(target: "tftp", "Transfer {file} mit {peer} fehlgeschlagen: {e}");
+            if let Some(reply) = e.reply() {
+                let _ = sock.send(&reply).await;
+            }
+            transfer.finish(Err(e.to_string()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn human_readable_sizes() {
+        assert_eq!(human_bytes(512), "512 B");
+        assert_eq!(human_bytes(1536), "1.5 KiB");
+        assert_eq!(human_bytes(5 * 1024 * 1024), "5.0 MiB");
+    }
+}

@@ -1,0 +1,4 @@
+/target
+/tftp-ng.toml
+/tftp-root/
+*.log

@@ -1,0 +1,198 @@
+//! Tab "Syslog": durchsuchbare Tabelle mit Severity-/Quell-Filter und Export.
+
+use eframe::egui::{self, DragValue, RichText, Ui};
+use egui_extras::{Column, TableBuilder};
+
+use super::widgets::{self, fmt_time, hint, mono};
+use super::{GuiApp, theme};
+use crate::servers::syslog::{self, SeverityClass, SyslogMessage, facility_name};
+
+fn class_index(c: SeverityClass) -> usize {
+    match c {
+        SeverityClass::Error => 0,
+        SeverityClass::Warning => 1,
+        SeverityClass::Info => 2,
+    }
+}
+
+fn severity_color(c: SeverityClass) -> egui::Color32 {
+    match c {
+        SeverityClass::Error => theme::RED,
+        SeverityClass::Warning => theme::YELLOW,
+        SeverityClass::Info => theme::TEXT,
+    }
+}
+
+pub fn show(app: &mut GuiApp, ui: &mut Ui) {
+    {
+        let p = &mut app.profile_mut().syslog;
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut p.enabled, "Syslog-Server aktiv");
+            ui.label("UDP-Port");
+            ui.add(DragValue::new(&mut p.port).range(1..=65535));
+            if p.port == 514 && cfg!(unix) {
+                hint(ui, "(Port < 1024 benötigt Root – alternativ 1514)");
+            }
+            ui.separator();
+            ui.label("Mitschnitt in Datei");
+            widgets::opt_path_field(ui, "syslog-file", &mut p.save_file, 220.0);
+        });
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Severity");
+        for (i, (label, class)) in [
+            ("Error", SeverityClass::Error),
+            ("Warning", SeverityClass::Warning),
+            ("Info", SeverityClass::Info),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let on = app.syslog_show[i];
+            let color = if on {
+                severity_color(class)
+            } else {
+                theme::DIM
+            };
+            if ui
+                .selectable_label(on, RichText::new(label).color(color))
+                .clicked()
+            {
+                app.syslog_show[i] = !on;
+            }
+        }
+        ui.separator();
+        ui.label("Quelle");
+        ui.add(
+            egui::TextEdit::singleline(&mut app.syslog_source)
+                .hint_text("IP")
+                .desired_width(110.0)
+                .font(egui::TextStyle::Monospace),
+        );
+        ui.label("Suche");
+        ui.add(
+            egui::TextEdit::singleline(&mut app.syslog_search)
+                .hint_text("Volltext")
+                .desired_width(200.0),
+        );
+        ui.checkbox(&mut app.syslog_follow, "Mitlaufen");
+        if ui.button("Leeren").clicked() {
+            app.syslog.clear();
+            app.sup.state.syslog.clear();
+        }
+        if ui.button("Exportieren…").clicked() {
+            export(app);
+        }
+    });
+
+    let needle = app.syslog_search.to_lowercase();
+    let source = app.syslog_source.trim().to_string();
+    let rows: Vec<&SyslogMessage> = app
+        .syslog
+        .iter()
+        .filter(|m| app.syslog_show[class_index(m.parsed.severity.class())])
+        .filter(|m| source.is_empty() || m.source.to_string().contains(&source))
+        .filter(|m| {
+            needle.is_empty()
+                || m.parsed.message.to_lowercase().contains(&needle)
+                || m.parsed
+                    .hostname
+                    .as_deref()
+                    .is_some_and(|h| h.to_lowercase().contains(&needle))
+                || m.parsed
+                    .app
+                    .as_deref()
+                    .is_some_and(|a| a.to_lowercase().contains(&needle))
+        })
+        .collect();
+    ui.label(
+        RichText::new(format!("{} von {} Meldungen", rows.len(), app.syslog.len()))
+            .small()
+            .color(theme::MUTED),
+    );
+    if app.syslog.is_empty() {
+        hint(ui, "Noch keine Syslog-Meldungen empfangen.");
+        return;
+    }
+
+    TableBuilder::new(ui)
+        .id_salt("syslog-table")
+        .striped(true)
+        .resizable(true)
+        .stick_to_bottom(app.syslog_follow)
+        .auto_shrink([false, false])
+        .column(Column::exact(68.0))
+        .column(Column::exact(110.0))
+        .column(Column::exact(70.0))
+        .column(Column::exact(64.0))
+        .column(Column::initial(120.0).clip(true))
+        .column(Column::initial(110.0).clip(true))
+        .column(Column::remainder().clip(true))
+        .header(22.0, |mut h| {
+            for t in [
+                "Zeit", "Quelle", "Facility", "Severity", "Host", "App", "Meldung",
+            ] {
+                h.col(|ui| {
+                    ui.label(RichText::new(t).strong().color(theme::MUTED));
+                });
+            }
+        })
+        .body(|body| {
+            body.rows(20.0, rows.len(), |mut row| {
+                let m = rows[row.index()];
+                let p = &m.parsed;
+                let color = severity_color(p.severity.class());
+                row.col(|ui| {
+                    ui.label(mono(fmt_time(m.received)).color(theme::MUTED))
+                        .on_hover_text(
+                            p.timestamp
+                                .as_deref()
+                                .unwrap_or("kein Absender-Zeitstempel"),
+                        );
+                });
+                row.col(|ui| {
+                    ui.label(mono(m.source.to_string()));
+                });
+                row.col(|ui| {
+                    ui.label(mono(facility_name(p.facility)).color(theme::MUTED));
+                });
+                row.col(|ui| {
+                    ui.label(mono(p.severity.label()).color(color));
+                });
+                row.col(|ui| {
+                    ui.label(mono(p.hostname.as_deref().unwrap_or("–")));
+                });
+                row.col(|ui| {
+                    ui.label(mono(p.app.as_deref().unwrap_or("–")).color(theme::VIOLET));
+                });
+                row.col(|ui| {
+                    ui.add(egui::Label::new(mono(&p.message).color(color)).truncate())
+                        .on_hover_text(&p.message);
+                });
+            });
+        });
+}
+
+fn export(app: &mut GuiApp) {
+    let Some(path) = rfd::FileDialog::new()
+        .set_file_name(format!(
+            "syslog-{}.txt",
+            chrono::Local::now().format("%Y%m%d-%H%M%S")
+        ))
+        .add_filter("Text", &["txt", "log"])
+        .save_file()
+    else {
+        return;
+    };
+    match syslog::export(&app.syslog, &path) {
+        Ok(()) => app.set_status(
+            format!(
+                "{} Syslog-Meldungen exportiert: {}",
+                app.syslog.len(),
+                path.display()
+            ),
+            false,
+        ),
+        Err(e) => app.set_status(format!("Export fehlgeschlagen: {e}"), true),
+    }
+}

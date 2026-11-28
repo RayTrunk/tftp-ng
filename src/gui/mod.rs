@@ -1,0 +1,736 @@
+//! Grafische Oberfläche (eframe/egui). Die Dienste laufen im tokio-Runtime des
+//! [`Supervisor`]; die GUI liest Logs, Transfers, Clients und Syslog aus dem
+//! gemeinsamen Zustand und steuert Start/Stopp sowie den Auto-Shutdown.
+
+mod dashboard;
+mod dhcp;
+mod diag;
+mod services;
+mod syslog;
+mod theme;
+mod widgets;
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::anyhow;
+use eframe::egui::{self, Align, Button, Layout, RichText, Ui, vec2};
+
+use crate::config::{Config, Profile};
+use crate::diag::Report;
+use crate::logging::LogEntry;
+use crate::net::{self, NetInterface};
+use crate::servers::ServiceKind;
+use crate::servers::syslog::SyslogMessage;
+use crate::shutdown::format_remaining;
+use crate::state::ServiceStatus;
+use crate::supervisor::{RunConfig, Supervisor};
+use widgets::{hint, mono};
+
+const MAX_LOG_ROWS: usize = 20_000;
+const SHUTDOWN_CHOICES: [u32; 6] = [0, 15, 30, 60, 120, 240];
+
+pub struct GuiInit {
+    /// Programmstart – für die Messung der Startzeit bis zum ersten Frame.
+    pub started: Instant,
+    pub config: Config,
+    pub config_path: PathBuf,
+    pub profile_name: String,
+    pub supervisor: Arc<Supervisor>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Dashboard,
+    Services,
+    Dhcp,
+    Syslog,
+    Diag,
+}
+
+impl Tab {
+    const ALL: [Tab; 5] = [
+        Tab::Dashboard,
+        Tab::Services,
+        Tab::Dhcp,
+        Tab::Syslog,
+        Tab::Diag,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Dashboard => "Dashboard / Live-Log",
+            Tab::Services => "TFTP & HTTP",
+            Tab::Dhcp => "DHCP / PXE",
+            Tab::Syslog => "Syslog",
+            Tab::Diag => "Diagnose & Sicherheit",
+        }
+    }
+}
+
+struct Status {
+    text: String,
+    error: bool,
+    at: Instant,
+}
+
+pub struct GuiApp {
+    started: Option<Instant>,
+    sup: Arc<Supervisor>,
+    config: Config,
+    saved: Config,
+    config_path: PathBuf,
+    selected: String,
+    running_profile: Option<(String, Profile)>,
+    tab: Tab,
+    interfaces: Vec<NetInterface>,
+    emblem: Option<egui::TextureHandle>,
+    status: Option<Status>,
+    rename_buf: String,
+
+    // Dashboard
+    logs: Vec<LogEntry>,
+    log_next: u64,
+    log_hidden: HashSet<ServiceKind>,
+    log_search: String,
+    log_follow: bool,
+
+    // Syslog
+    syslog: Vec<SyslogMessage>,
+    syslog_next: u64,
+    syslog_show: [bool; 3],
+    syslog_source: String,
+    syslog_search: String,
+    syslog_follow: bool,
+
+    // Diagnose
+    diag_rx: Option<tokio::sync::oneshot::Receiver<Report>>,
+    diag_report: Option<Report>,
+    diag_started: Option<Instant>,
+    whitelist_buf: String,
+    whitelist_profile: String,
+
+    // TFTP & HTTP
+    new_iso: String,
+    new_rule: (String, String),
+}
+
+pub fn run(init: GuiInit) -> anyhow::Result<()> {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("tftp-NG")
+        .with_app_id("tftp-ng")
+        .with_inner_size([1200.0, 780.0])
+        .with_min_inner_size([900.0, 560.0]);
+    if let Some(icon) = theme::icon_data(64) {
+        viewport = viewport.with_icon(icon);
+    }
+    tracing::debug!(target: "core", "Initialisierung abgeschlossen nach {} ms, erzeuge Fenster", init.started.elapsed().as_millis());
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "tftp-NG",
+        options,
+        Box::new(move |cc| Ok(Box::new(GuiApp::new(cc, init)))),
+    )
+    .map_err(|e| anyhow!("GUI konnte nicht gestartet werden: {e}. Mit --headless starten?"))
+}
+
+impl GuiApp {
+    fn new(cc: &eframe::CreationContext<'_>, init: GuiInit) -> Self {
+        tracing::debug!(target: "core", "Fenster/GL bereit nach {} ms", init.started.elapsed().as_millis());
+        theme::apply(&cc.egui_ctx);
+        let saved = init.config.clone();
+        #[allow(unused_mut)]
+        let mut app = Self {
+            started: Some(init.started),
+            emblem: theme::emblem_texture(&cc.egui_ctx, 40.0),
+            sup: init.supervisor,
+            config: init.config,
+            saved,
+            config_path: init.config_path,
+            rename_buf: init.profile_name.clone(),
+            selected: init.profile_name,
+            running_profile: None,
+            tab: Tab::Dashboard,
+            interfaces: net::list_ipv4_interfaces().unwrap_or_default(),
+            status: None,
+            logs: Vec::new(),
+            log_next: 0,
+            log_hidden: HashSet::new(),
+            log_search: String::new(),
+            log_follow: true,
+            syslog: Vec::new(),
+            syslog_next: 0,
+            syslog_show: [true; 3],
+            syslog_source: String::new(),
+            syslog_search: String::new(),
+            syslog_follow: true,
+            diag_rx: None,
+            diag_report: None,
+            diag_started: None,
+            whitelist_buf: String::new(),
+            whitelist_profile: String::new(),
+            new_iso: String::new(),
+            new_rule: (String::new(), String::new()),
+        };
+        #[cfg(debug_assertions)]
+        app.apply_debug_env();
+        app
+    }
+
+    /// Nur Debug-Builds: `TFTP_NG_DEBUG=start,services` wählt den Start-Tab und startet
+    /// die Dienste – für automatisierte Screenshots ohne Maus-Fernsteuerung.
+    #[cfg(debug_assertions)]
+    fn apply_debug_env(&mut self) {
+        let Ok(spec) = std::env::var("TFTP_NG_DEBUG") else {
+            return;
+        };
+        for part in spec.split(',').map(str::trim) {
+            match part {
+                "start" => self.start(),
+                "services" => self.tab = Tab::Services,
+                "dhcp" => self.tab = Tab::Dhcp,
+                "syslog" => self.tab = Tab::Syslog,
+                "diag" => self.tab = Tab::Diag,
+                _ => {}
+            }
+        }
+    }
+
+    fn base_dir(&self) -> PathBuf {
+        self.config_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    fn profile(&self) -> &Profile {
+        &self.config.profiles[&self.selected]
+    }
+
+    fn profile_mut(&mut self) -> &mut Profile {
+        self.config
+            .profiles
+            .get_mut(&self.selected)
+            .expect("ausgewähltes Profil existiert")
+    }
+
+    fn set_status(&mut self, text: impl Into<String>, error: bool) {
+        self.status = Some(Status {
+            text: text.into(),
+            error,
+            at: Instant::now(),
+        });
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.config != self.saved || self.config.active_profile != self.selected
+    }
+
+    /// Holt neue Logs/Syslog-Meldungen und erkennt einen abgelaufenen Auto-Shutdown.
+    fn pump(&mut self) {
+        let new = self.sup.logs.since(self.log_next);
+        if let Some(last) = new.last() {
+            self.log_next = last.seq + 1;
+        }
+        self.logs.extend(new);
+        if self.logs.len() > MAX_LOG_ROWS {
+            let excess = self.logs.len() - MAX_LOG_ROWS;
+            self.logs.drain(..excess);
+        }
+
+        let new = self.sup.state.syslog.since(self.syslog_next);
+        if let Some(last) = new.last() {
+            self.syslog_next = last.seq + 1;
+        }
+        self.syslog.extend(new);
+        if self.syslog.len() > MAX_LOG_ROWS {
+            let excess = self.syslog.len() - MAX_LOG_ROWS;
+            self.syslog.drain(..excess);
+        }
+
+        if self.sup.poll() {
+            self.running_profile = None;
+            self.set_status("Auto-Shutdown: alle Dienste wurden beendet", false);
+        }
+        if let Some(rx) = self.diag_rx.as_mut()
+            && let Ok(report) = rx.try_recv()
+        {
+            self.diag_rx = None;
+            self.diag_report = Some(report);
+        }
+    }
+
+    fn start(&mut self) {
+        let rc = RunConfig {
+            profile_name: self.selected.clone(),
+            profile: self.profile().clone(),
+            base_dir: self.base_dir(),
+        };
+        match self.sup.start(&rc) {
+            Ok(report) => {
+                self.running_profile = Some((rc.profile_name.clone(), rc.profile));
+                if report.started.is_empty() && report.failed.is_empty() {
+                    self.set_status("Im Profil ist kein Dienst aktiviert", true);
+                    self.sup.stop();
+                    self.running_profile = None;
+                } else if report.failed.is_empty() {
+                    let names: Vec<_> = report.started.iter().map(|(k, _)| k.label()).collect();
+                    self.set_status(format!("Gestartet: {}", names.join(", ")), false);
+                } else {
+                    let errs: Vec<_> = report
+                        .failed
+                        .iter()
+                        .map(|(k, e)| format!("{k}: {e}"))
+                        .collect();
+                    self.set_status(format!("Fehler beim Start – {}", errs.join(" | ")), true);
+                }
+            }
+            Err(e) => self.set_status(format!("Start fehlgeschlagen: {e:#}"), true),
+        }
+    }
+
+    fn stop(&mut self) {
+        self.sup.stop();
+        self.running_profile = None;
+        self.set_status("Alle Dienste gestoppt", false);
+    }
+
+    fn save(&mut self) {
+        self.config.active_profile = self.selected.clone();
+        if let Err(e) = self.config.validate() {
+            self.set_status(format!("Nicht gespeichert: {e:#}"), true);
+            return;
+        }
+        match self.config.save(&self.config_path) {
+            Ok(()) => {
+                self.saved = self.config.clone();
+                self.set_status(
+                    format!("Gespeichert: {}", self.config_path.display()),
+                    false,
+                );
+            }
+            Err(e) => self.set_status(format!("Speichern fehlgeschlagen: {e:#}"), true),
+        }
+    }
+
+    fn top_bar(&mut self, ui: &mut Ui) {
+        // Zeile 1: Logo, Dienst-Status, Start/Stopp
+        ui.horizontal(|ui| {
+            if let Some(tex) = &self.emblem {
+                ui.add(egui::Image::new((tex.id(), vec2(40.0, 40.0))));
+            }
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.label(
+                        RichText::new("tftp")
+                            .monospace()
+                            .strong()
+                            .size(24.0)
+                            .color(theme::WHITE),
+                    );
+                    ui.label(
+                        RichText::new("-")
+                            .monospace()
+                            .strong()
+                            .size(24.0)
+                            .color(theme::DIM),
+                    );
+                    ui.label(
+                        RichText::new("NG")
+                            .monospace()
+                            .strong()
+                            .size(24.0)
+                            .color(theme::GREEN_DARK),
+                    );
+                });
+                ui.label(
+                    RichText::new("TFTP • PXE • HTTP • SYSLOG")
+                        .small()
+                        .color(theme::MUTED),
+                );
+            });
+            ui.add_space(16.0);
+            self.service_chips(ui);
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let running = self.sup.is_running();
+                let (label, fill) = if running {
+                    ("Dienste stoppen", theme::RED_DARK)
+                } else {
+                    ("Dienste starten", theme::GREEN_DARK)
+                };
+                let btn = Button::new(RichText::new(label).strong().size(15.0).color(theme::WHITE))
+                    .fill(fill)
+                    .min_size(vec2(170.0, 34.0));
+                if ui.add(btn).clicked() {
+                    if running { self.stop() } else { self.start() }
+                }
+                if let Some(rem) = self.sup.remaining() {
+                    let color = if rem < Duration::from_secs(120) {
+                        theme::YELLOW
+                    } else {
+                        theme::MUTED
+                    };
+                    ui.label(
+                        RichText::new(format!("Auto-Stopp in {}", format_remaining(rem)))
+                            .monospace()
+                            .color(color),
+                    );
+                }
+            });
+        });
+        ui.add_space(4.0);
+
+        // Zeile 2: Profil und Interface
+        ui.horizontal(|ui| {
+            ui.label("Profil");
+            let before = self.selected.clone();
+            egui::ComboBox::from_id_salt("profile")
+                .width(170.0)
+                .selected_text(mono(&self.selected))
+                .show_ui(ui, |ui| {
+                    for (name, p) in &self.config.profiles {
+                        ui.selectable_value(&mut self.selected, name.clone(), mono(name))
+                            .on_hover_text(&p.description);
+                    }
+                });
+            if self.selected != before {
+                self.rename_buf = self.selected.clone();
+            }
+            self.profile_menu(ui);
+            let dirty = self.is_dirty();
+            if ui
+                .add_enabled(dirty, Button::new("Speichern"))
+                .on_hover_text("Alle Profile in tftp-ng.toml speichern")
+                .clicked()
+            {
+                self.save();
+            }
+            ui.separator();
+
+            ui.label("Interface");
+            let current = self.profile().interface;
+            let text = if current.is_unspecified() {
+                "0.0.0.0 – alle Interfaces".to_string()
+            } else {
+                self.interfaces
+                    .iter()
+                    .find(|i| i.addr == current)
+                    .map(|i| format!("{} – {}", i.addr, i.name))
+                    .unwrap_or_else(|| format!("{current} (nicht vorhanden!)"))
+            };
+            let mut chosen = current;
+            egui::ComboBox::from_id_salt("iface")
+                .width(300.0)
+                .selected_text(mono(text))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut chosen,
+                        std::net::Ipv4Addr::UNSPECIFIED,
+                        mono("0.0.0.0 – alle Interfaces"),
+                    );
+                    for i in &self.interfaces {
+                        ui.selectable_value(&mut chosen, i.addr, mono(i.to_string()));
+                    }
+                });
+            if chosen != current {
+                self.profile_mut().interface = chosen;
+            }
+            if ui
+                .small_button("Neu einlesen")
+                .on_hover_text("Interfaces neu einlesen")
+                .clicked()
+            {
+                self.interfaces = net::list_ipv4_interfaces().unwrap_or_default();
+            }
+        });
+
+        // Zeile 3: Root-Verzeichnis und Auto-Shutdown
+        ui.horizontal(|ui| {
+            ui.label("Root");
+            let base = self.base_dir();
+            let mut root = self.profile().root_dir.clone();
+            if widgets::path_field(ui, "root", &mut root, 360.0) {
+                self.profile_mut().root_dir = root;
+            }
+            if ui
+                .small_button("…")
+                .on_hover_text("Verzeichnis wählen")
+                .clicked()
+            {
+                let start = self.profile().resolved_root(&base);
+                if let Some(dir) = rfd::FileDialog::new().set_directory(&start).pick_folder() {
+                    // Innerhalb des Programmordners relativ speichern (portabel).
+                    let rel = dir
+                        .strip_prefix(&base)
+                        .map(Path::to_path_buf)
+                        .unwrap_or(dir);
+                    self.profile_mut().root_dir = rel;
+                }
+            }
+            if ui
+                .small_button("Öffnen")
+                .on_hover_text("Im Dateimanager öffnen")
+                .clicked()
+            {
+                let dir = self.profile().resolved_root(&base);
+                let res =
+                    std::fs::create_dir_all(&dir).and_then(|_| widgets::open_in_file_manager(&dir));
+                if let Err(e) = res {
+                    self.set_status(format!("Dateimanager: {e}"), true);
+                }
+            }
+            ui.separator();
+
+            ui.label("Auto-Stopp");
+            let mut minutes = self.profile().auto_shutdown_minutes;
+            let label = |m: u32| {
+                if m == 0 {
+                    "Aus".to_string()
+                } else {
+                    format!("{m} min")
+                }
+            };
+            egui::ComboBox::from_id_salt("autostop")
+                .width(80.0)
+                .selected_text(label(minutes))
+                .show_ui(ui, |ui| {
+                    for m in SHUTDOWN_CHOICES {
+                        ui.selectable_value(&mut minutes, m, label(m));
+                    }
+                });
+            if minutes != self.profile().auto_shutdown_minutes {
+                self.profile_mut().auto_shutdown_minutes = minutes;
+                if self.sup.is_running() {
+                    self.sup.set_auto_shutdown(minutes);
+                }
+            }
+        });
+    }
+
+    fn profile_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button("Verwalten…", |ui| {
+            ui.set_min_width(280.0);
+            ui.label(RichText::new("Profil verwalten").strong());
+            ui.horizontal(|ui| {
+                ui.label("Name");
+                widgets::text_field(ui, &mut self.rename_buf, 160.0);
+            });
+            let mut desc = self.profile().description.clone();
+            ui.horizontal(|ui| {
+                ui.label("Beschreibung");
+                if widgets::text_field(ui, &mut desc, 200.0) {
+                    self.profile_mut().description = desc;
+                }
+            });
+            let name = self.rename_buf.trim().to_string();
+            let valid = !name.is_empty() && !name.contains(['.', '"', '[', ']']);
+            ui.horizontal(|ui| {
+                let taken = self.config.profiles.contains_key(&name);
+                if ui
+                    .add_enabled(valid && !taken, Button::new("Umbenennen"))
+                    .clicked()
+                {
+                    if let Some(p) = self.config.profiles.remove(&self.selected) {
+                        self.config.profiles.insert(name.clone(), p);
+                        if self.config.active_profile == self.selected {
+                            self.config.active_profile = name.clone();
+                        }
+                        self.selected = name.clone();
+                    }
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(valid && !taken, Button::new("Als Kopie anlegen"))
+                    .clicked()
+                {
+                    let copy = self.profile().clone();
+                    self.config.profiles.insert(name.clone(), copy);
+                    self.selected = name.clone();
+                    ui.close();
+                }
+                let can_delete = self.config.profiles.len() > 1;
+                if ui
+                    .add_enabled(
+                        can_delete,
+                        Button::new(RichText::new("Löschen").color(theme::RED)),
+                    )
+                    .clicked()
+                {
+                    self.config.profiles.remove(&self.selected);
+                    self.selected = self
+                        .config
+                        .profiles
+                        .keys()
+                        .next()
+                        .cloned()
+                        .unwrap_or_default();
+                    if !self
+                        .config
+                        .profiles
+                        .contains_key(&self.config.active_profile)
+                    {
+                        self.config.active_profile = self.selected.clone();
+                    }
+                    self.rename_buf = self.selected.clone();
+                    ui.close();
+                }
+            });
+            hint(
+                ui,
+                "Änderungen werden erst mit „Speichern“ in die Datei geschrieben.",
+            );
+        });
+    }
+
+    fn service_chips(&self, ui: &mut Ui) {
+        let p = self.profile();
+        let enabled = [
+            (ServiceKind::Tftp, p.tftp.enabled),
+            (ServiceKind::Http, p.http.enabled),
+            (ServiceKind::Syslog, p.syslog.enabled),
+            (ServiceKind::Dhcp, p.dhcp.enabled),
+        ];
+        for (kind, on) in enabled {
+            let status = self.sup.state.status(kind);
+            let (filled, color, tip) = match &status {
+                ServiceStatus::Running(addr) => (true, theme::GREEN, format!("läuft: {addr}")),
+                ServiceStatus::Failed(e) => (true, theme::RED, format!("Fehler: {e}")),
+                ServiceStatus::Stopped if on => {
+                    (false, theme::MUTED, "aktiviert, gestoppt".to_string())
+                }
+                ServiceStatus::Stopped => (false, theme::DIM, "im Profil deaktiviert".to_string()),
+            };
+            let text_color = if on || matches!(status, ServiceStatus::Running(_)) {
+                theme::TEXT
+            } else {
+                theme::DIM
+            };
+            widgets::dot(ui, color, filled).on_hover_text(&tip);
+            ui.label(RichText::new(kind.label()).monospace().color(text_color))
+                .on_hover_text(&tip);
+            ui.add_space(6.0);
+        }
+    }
+
+    fn status_bar(&mut self, ui: &mut Ui) {
+        // Rechts feste Infos, die Statusmeldung bekommt links den restlichen Platz.
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(
+                RichText::new(format!("v{}", crate::VERSION))
+                    .small()
+                    .color(theme::DIM),
+            );
+            let file = self
+                .config_path
+                .file_name()
+                .map(|f| f.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            ui.label(RichText::new(file).small().monospace().color(theme::DIM))
+                .on_hover_text(self.config_path.display().to_string());
+            if self.is_dirty() {
+                ui.label(
+                    RichText::new("ungespeicherte Änderungen")
+                        .small()
+                        .color(theme::YELLOW),
+                );
+            }
+            if let Some((name, p)) = &self.running_profile
+                && (name != &self.selected || p != self.profile())
+                && self.sup.is_running()
+            {
+                ui.label(
+                    RichText::new(format!(
+                        "läuft mit Profil '{name}' – Änderungen gelten nach Neustart"
+                    ))
+                    .small()
+                    .color(theme::YELLOW),
+                );
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                if let Some(s) = &self.status {
+                    let faded = !s.error && s.at.elapsed() > Duration::from_secs(20);
+                    let color = if s.error {
+                        theme::RED
+                    } else if faded {
+                        theme::MUTED
+                    } else {
+                        theme::GREEN
+                    };
+                    ui.add(egui::Label::new(RichText::new(&s.text).color(color)).truncate())
+                        .on_hover_text(&s.text);
+                }
+            });
+        });
+    }
+}
+
+impl eframe::App for GuiApp {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.pump();
+        if let Some(t) = self.started.take() {
+            tracing::info!(target: "core", "GUI bereit nach {} ms", t.elapsed().as_millis());
+        }
+
+        egui::Panel::top("top")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG_BAR)
+                    .inner_margin(egui::Margin::symmetric(12, 8)),
+            )
+            .show(ui, |ui| self.top_bar(ui));
+        egui::Panel::bottom("status")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG_BAR)
+                    .inner_margin(egui::Margin::symmetric(12, 4)),
+            )
+            .show(ui, |ui| self.status_bar(ui));
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::symmetric(12, 8)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for tab in Tab::ALL {
+                        let selected = self.tab == tab;
+                        let text = RichText::new(tab.label()).size(14.0).color(if selected {
+                            theme::WHITE
+                        } else {
+                            theme::MUTED
+                        });
+                        let btn = Button::new(text)
+                            .fill(if selected { theme::SURFACE } else { theme::BG })
+                            .min_size(vec2(0.0, 28.0));
+                        if ui.add(btn).clicked() {
+                            self.tab = tab;
+                        }
+                    }
+                });
+                ui.separator();
+                match self.tab {
+                    Tab::Dashboard => dashboard::show(self, ui),
+                    Tab::Services => services::show(self, ui),
+                    Tab::Dhcp => dhcp::show(self, ui),
+                    Tab::Syslog => syslog::show(self, ui),
+                    Tab::Diag => diag::show(self, ui),
+                }
+            });
+
+        let interval = if self.sup.is_running() || self.diag_rx.is_some() {
+            250
+        } else {
+            1000
+        };
+        ui.ctx()
+            .request_repaint_after(Duration::from_millis(interval));
+    }
+}

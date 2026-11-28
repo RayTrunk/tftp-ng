@@ -1,0 +1,240 @@
+//! Tab "Diagnose & Sicherheit": Ein-Klick-Self-Check, IP-Whitelist/Subnetz-Lock, Auto-Shutdown.
+
+use std::time::Instant;
+
+use eframe::egui::{self, RichText, Ui};
+use ipnet::IpNet;
+
+use super::widgets::{self, hint, section};
+use super::{GuiApp, theme};
+use crate::diag::{self, Level};
+
+fn level_color(l: Level) -> egui::Color32 {
+    match l {
+        Level::Ok => theme::GREEN,
+        Level::Info => theme::ACCENT,
+        Level::Warn => theme::YELLOW,
+        Level::Error => theme::RED,
+    }
+}
+
+fn level_label(l: Level) -> &'static str {
+    match l {
+        Level::Ok => "OK",
+        Level::Info => "Info",
+        Level::Warn => "Warnung",
+        Level::Error => "Fehler",
+    }
+}
+
+pub fn show(app: &mut GuiApp, ui: &mut Ui) {
+    ui.columns(2, |cols| {
+        self_check(app, &mut cols[0]);
+        security(app, &mut cols[1]);
+    });
+}
+
+fn self_check(app: &mut GuiApp, ui: &mut Ui) {
+    section(ui, "Netzwerk-Self-Check", |ui| {
+        hint(
+            ui,
+            "Rogue-DHCP-Scan (sendet ein DHCPDISCOVER), Port-Konflikte, TFTP-Loopback-Test und Firewall-Freigaben.",
+        );
+        ui.horizontal(|ui| {
+            let running = app.diag_rx.is_some();
+            if ui.add_enabled(!running, egui::Button::new(RichText::new("Self-Check starten").strong())).clicked() {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                let profile = app.profile().clone();
+                let own = app.sup.own_ports();
+                let ctx = ui.ctx().clone();
+                app.sup.runtime().spawn(async move {
+                    let report = diag::run_probe(&profile, &own).await;
+                    tracing::info!(target: "diag", "Self-Check abgeschlossen: {} Prüfungen", report.checks.len());
+                    let _ = tx.send(report);
+                    ctx.request_repaint();
+                });
+                app.diag_rx = Some(rx);
+                app.diag_started = Some(Instant::now());
+            }
+            if running {
+                ui.spinner();
+                let secs = app.diag_started.map(|s| s.elapsed().as_secs()).unwrap_or(0);
+                ui.label(RichText::new(format!("läuft … {secs} s")).color(theme::MUTED));
+            }
+        });
+        ui.add_space(6.0);
+        let Some(report) = &app.diag_report else {
+            hint(ui, "Noch kein Ergebnis.");
+            return;
+        };
+        egui::ScrollArea::vertical()
+            .id_salt("diag-results")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for c in &report.checks {
+                    ui.horizontal_top(|ui| {
+                        widgets::dot(ui, level_color(c.level), true)
+                            .on_hover_text(level_label(c.level));
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(&c.title).color(level_color(c.level)).strong());
+                            if !c.detail.is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&c.detail)
+                                            .monospace()
+                                            .small()
+                                            .color(theme::MUTED),
+                                    )
+                                    .selectable(true),
+                                );
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            });
+    });
+}
+
+fn parse_whitelist(text: &str) -> Result<Vec<IpNet>, String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            l.parse::<IpNet>()
+                .or_else(|_| l.parse::<std::net::IpAddr>().map(IpNet::from))
+                .map_err(|_| format!("ungültig: {l}"))
+        })
+        .collect()
+}
+
+fn security(app: &mut GuiApp, ui: &mut Ui) {
+    // Puffer bei Profilwechsel neu befüllen.
+    if app.whitelist_profile != app.selected {
+        app.whitelist_profile = app.selected.clone();
+        app.whitelist_buf = app
+            .profile()
+            .security
+            .allowed_clients
+            .iter()
+            .map(|n| format!("{n}\n"))
+            .collect::<String>();
+    }
+    let mut buf = std::mem::take(&mut app.whitelist_buf);
+    section(ui, "Client-Filter / Subnetz-Lock", |ui| {
+        hint(
+            ui,
+            "Eine IP oder ein CIDR-Netz pro Zeile (z. B. 192.168.10.0/24). Leer = alle Clients erlaubt. Gilt für TFTP, HTTP und Syslog (DHCP-Clients haben beim Booten noch keine IP).",
+        );
+        let resp = ui.add(
+            egui::TextEdit::multiline(&mut buf)
+                .font(egui::TextStyle::Monospace)
+                .desired_rows(6)
+                .desired_width(f32::INFINITY)
+                .hint_text("192.168.10.0/24\n10.0.0.5"),
+        );
+        match parse_whitelist(&buf) {
+            Ok(list) => {
+                if resp.changed() {
+                    app.profile_mut().security.allowed_clients = list.clone();
+                }
+                if list.is_empty() {
+                    ui.label(RichText::new("Keine Einschränkung aktiv").color(theme::YELLOW));
+                } else {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} Einträge – nur diese Clients werden bedient",
+                            list.len()
+                        ))
+                        .color(theme::GREEN),
+                    );
+                }
+            }
+            Err(e) => {
+                ui.label(
+                    RichText::new(format!("{e} – Änderung nicht übernommen")).color(theme::RED),
+                );
+            }
+        }
+    });
+    app.whitelist_buf = buf;
+    ui.add_space(8.0);
+
+    let minutes = app.profile().auto_shutdown_minutes;
+    section(ui, "Sicherheits-Leitplanken", |ui| {
+        let row = |ui: &mut Ui, ok: bool, text: String| {
+            ui.horizontal(|ui| {
+                widgets::dot(ui, if ok { theme::GREEN } else { theme::YELLOW }, true);
+                ui.label(text);
+            });
+        };
+        let p = app.profile();
+        row(
+            ui,
+            minutes > 0,
+            if minutes > 0 {
+                format!("Auto-Shutdown nach {minutes} Minuten")
+            } else {
+                "Auto-Shutdown aus (oben unter „Auto-Stopp“ setzen)".into()
+            },
+        );
+        row(
+            ui,
+            !p.tftp.allow_write,
+            if p.tftp.allow_write {
+                "TFTP-Upload erlaubt (nur ins Upload-Jail)".into()
+            } else {
+                "TFTP read-only".into()
+            },
+        );
+        row(
+            ui,
+            !p.http.allow_upload,
+            if p.http.allow_upload {
+                "HTTP-Upload erlaubt (nur ins Upload-Jail)".into()
+            } else {
+                "HTTP-Upload deaktiviert".into()
+            },
+        );
+        row(
+            ui,
+            !p.allow_overwrite,
+            if p.allow_overwrite {
+                "Uploads dürfen Dateien überschreiben".into()
+            } else {
+                "Kein Überschreiben vorhandener Uploads".into()
+            },
+        );
+        row(
+            ui,
+            !(p.dhcp.enabled && p.dhcp.mode == crate::config::DhcpMode::Full),
+            if p.dhcp.enabled && p.dhcp.mode == crate::config::DhcpMode::Full {
+                "Voller DHCP-Server aktiv – nur in isolierten Netzen!".into()
+            } else {
+                "Kein eigener DHCP-Adresspool aktiv".into()
+            },
+        );
+        row(
+            ui,
+            !p.security.allowed_clients.is_empty(),
+            if p.security.allowed_clients.is_empty() {
+                "Kein Client-Filter".into()
+            } else {
+                "Client-Filter aktiv".into()
+            },
+        );
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whitelist_parsing() {
+        let ok = parse_whitelist("10.0.0.0/8\n# Kommentar\n\n192.168.1.5\n").unwrap();
+        assert_eq!(ok.len(), 2);
+        assert_eq!(ok[1].to_string(), "192.168.1.5/32");
+        assert!(parse_whitelist("10.0.0.0/33").is_err());
+    }
+}

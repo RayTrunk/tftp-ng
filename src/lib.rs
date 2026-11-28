@@ -1,0 +1,23 @@
+//! tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server.
+//!
+//! Die gesamte Logik liegt in dieser Library, damit sie von `main.rs` (CLI/GUI) und
+//! von Integrationstests gleichermaßen genutzt werden kann.
+
+pub mod app;
+pub mod cli;
+pub mod config;
+pub mod diag;
+#[cfg(feature = "gui")]
+pub mod gui;
+pub mod logging;
+pub mod net;
+pub mod security;
+pub mod servers;
+pub mod shutdown;
+pub mod state;
+pub mod supervisor;
+pub mod vfs;
+
+/// Anzeigename in UI und Logs.
+pub const DISPLAY_NAME: &str = "tftp-NG";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
