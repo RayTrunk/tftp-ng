@@ -3,3 +3,4 @@
 /tftp-root/
 *.log
 /.claude/
+/THIRD-PARTY-LICENSES.html

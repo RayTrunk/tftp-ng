@@ -1,0 +1,29 @@
+# Konfiguration für cargo-about: erzeugt THIRD-PARTY-LICENSES.html für die Release-Pakete.
+#   cargo about generate --all-features about.hbs -o THIRD-PARTY-LICENSES.html
+# Bei "A OR B" wählt cargo-about die erste hier erlaubte Lizenz. Copyleft-Lizenzen stehen
+# absichtlich nicht in der Liste: Abhängigkeiten, die nur so lizenziert sind, lassen den Lauf scheitern.
+
+accepted = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+]
+
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

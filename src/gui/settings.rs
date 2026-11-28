@@ -201,10 +201,12 @@ fn about(app: &GuiApp, ui: &mut Ui) {
             tr!(
                 "Herstellerliste: IEEE-Registrierung (MA-L). Farbdesigns außer „tftp-NG“: aus Quillpad \
                  (R. Trunk). Bibliotheken wie egui, tokio, axum und clap stehen unter MIT- bzw. \
-                 Apache-2.0-Lizenz; ihre Lizenzen gelten für den jeweiligen Code.",
+                 Apache-2.0-Lizenz; ihre Lizenzen gelten für den jeweiligen Code. Die Lizenztexte \
+                 stehen in THIRD-PARTY-LICENSES.html im Download-Paket.",
                 "Vendor list: IEEE registry (MA-L). Themes other than \"tftp-NG\": from Quillpad \
                  (R. Trunk). Libraries such as egui, tokio, axum and clap are MIT or Apache-2.0 \
-                 licensed; their licenses apply to their code."
+                 licensed; their licenses apply to their code. The license texts are in \
+                 THIRD-PARTY-LICENSES.html in the download package."
             ),
         );
     });

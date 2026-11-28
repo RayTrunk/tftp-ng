@@ -157,4 +157,6 @@ of any kind. `tftp-ng --version` and the "Settings" tab show the same informatio
 
 Included data: the vendor list comes from the IEEE registry (MA-L); the themes other than "tftp-NG"
 come from Quillpad (R. Trunk). The libraries used (egui, tokio, axum, clap and others) are MIT or
-Apache-2.0 licensed; their licenses apply to their code.
+Apache-2.0 licensed; their licenses apply to their code. Every release package contains
+`THIRD-PARTY-LICENSES.html` with the license texts of all included libraries (generated with
+[cargo-about](https://github.com/EmbarkStudios/cargo-about), configuration in `about.toml`).

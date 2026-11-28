@@ -157,4 +157,6 @@ Start/Stopp und Auto-Shutdown in `src/supervisor.rs`, der Selbsttest in `src/dia
 
 Enthaltene Daten: Die Herstellerliste stammt aus der IEEE-Registrierung (MA-L), die Farbdesigns außer
 „tftp-NG“ aus Quillpad (R. Trunk). Die verwendeten Bibliotheken (egui, tokio, axum, clap u. a.) stehen
-unter MIT- bzw. Apache-2.0-Lizenz; deren Lizenzen gelten für ihren Code.
+unter MIT- bzw. Apache-2.0-Lizenz; deren Lizenzen gelten für ihren Code. Jedes Release-Paket enthält
+`THIRD-PARTY-LICENSES.html` mit den Lizenztexten aller enthaltenen Bibliotheken (erzeugt mit
+[cargo-about](https://github.com/EmbarkStudios/cargo-about), Konfiguration in `about.toml`).

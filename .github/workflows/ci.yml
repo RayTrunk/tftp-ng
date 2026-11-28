@@ -82,12 +82,18 @@ jobs:
           b=target/${{ matrix.target }}/release/${{ matrix.bin }}
           "$b" --version
           ls -l "$b"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Lizenzen der Abhängigkeiten
+        shell: bash
+        run: cargo about generate --locked --all-features about.hbs -o THIRD-PARTY-LICENSES.html
       - name: Paket schnüren
         shell: bash
         run: |
           dir=tftp-ng-${{ matrix.name }}
           mkdir "$dir"
-          cp target/${{ matrix.target }}/release/${{ matrix.bin }} README.md LICENSE-MIT LICENSE-APACHE "$dir"/
+          cp target/${{ matrix.target }}/release/${{ matrix.bin }} README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.html "$dir"/
           if [ "$RUNNER_OS" = Windows ]; then 7z a -bso0 "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
       - uses: actions/upload-artifact@v6
         with:
