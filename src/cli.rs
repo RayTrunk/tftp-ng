@@ -4,9 +4,10 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use clap::{ArgAction, Parser};
+use clap::{ArgAction, Command, CommandFactory, FromArgMatches, Parser};
 
 use crate::config::{Config, Profile};
+use crate::i18n::{self, Lang, Language};
 
 #[derive(Debug, Clone, Parser)]
 #[command(
@@ -54,6 +55,10 @@ pub struct Cli {
     #[arg(long)]
     pub list_interfaces: bool,
 
+    /// Sprache (auto = Systemsprache; überschreibt `language` aus der Konfiguration).
+    #[arg(long, value_enum, value_name = "SPRACHE")]
+    pub lang: Option<crate::i18n::Language>,
+
     /// Ausführlichere Logs (-v = debug, -vv = trace).
     #[arg(long, short = 'v', action = ArgAction::Count)]
     pub verbose: u8,
@@ -95,6 +100,15 @@ impl SessionOverrides {
 }
 
 impl Cli {
+    /// Wie `Cli::parse()`, aber mit Hilfetexten in der gewählten Sprache. Setzt die Sprache
+    /// vorläufig aus `--lang` bzw. der Systemsprache; die Konfiguration kann sie später ändern.
+    pub fn parse_localized() -> Self {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        i18n::set(lang_from_args(&args).unwrap_or_default());
+        let matches = localize(Cli::command(), i18n::current()).get_matches_from(args);
+        Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit())
+    }
+
     /// `true`, wenn die CLI irgendetwas am Profil oder an der Profilwahl überschreibt.
     pub fn has_overrides(&self) -> bool {
         self.profile.is_some()
@@ -122,10 +136,137 @@ impl Cli {
     }
 }
 
+/// Sucht `--lang <x>` bzw. `--lang=<x>` vor dem eigentlichen Parsen.
+fn lang_from_args(args: &[std::ffi::OsString]) -> Option<Language> {
+    use clap::ValueEnum;
+    let mut it = args.iter().filter_map(|a| a.to_str());
+    while let Some(a) = it.next() {
+        let value = match a.strip_prefix("--lang") {
+            Some("") => it.next(),
+            Some(rest) => rest.strip_prefix('='),
+            None => continue,
+        };
+        return value.and_then(|v| Language::from_str(v, true).ok());
+    }
+    None
+}
+
+/// Hilfetexte stehen auf Deutsch in den Doc-Kommentaren; für Englisch werden sie ersetzt.
+fn localize(cmd: Command, lang: Lang) -> Command {
+    if lang == Lang::De {
+        return cmd;
+    }
+    let help: [(&str, &str, Option<&str>); 11] = [
+        (
+            "headless",
+            "Run without GUI (services run until Ctrl+C or auto-shutdown).",
+            None,
+        ),
+        (
+            "config",
+            "Path to the configuration file [default: tftp-ng.toml next to the executable].",
+            Some("PATH"),
+        ),
+        (
+            "profile",
+            "Profile to load [default: active_profile from the configuration].",
+            Some("NAME"),
+        ),
+        (
+            "interface",
+            "IPv4 address of the interface the services bind to (0.0.0.0 = all).",
+            Some("IP"),
+        ),
+        (
+            "root",
+            "Root directory for TFTP/HTTP (overrides the profile).",
+            Some("DIR"),
+        ),
+        (
+            "auto_shutdown",
+            "Auto-shutdown after N minutes (0 = off; overrides the profile).",
+            Some("MINUTES"),
+        ),
+        (
+            "probe",
+            "Run the network self-test (rogue DHCP, port conflicts, TFTP loopback) and exit.",
+            None,
+        ),
+        ("list_profiles", "List available profiles and exit.", None),
+        (
+            "list_interfaces",
+            "List detected IPv4 interfaces and exit.",
+            None,
+        ),
+        (
+            "lang",
+            "Language (auto = system language; overrides `language` from the configuration).",
+            Some("LANG"),
+        ),
+        (
+            "verbose",
+            "More verbose logs (-v = debug, -vv = trace).",
+            None,
+        ),
+    ];
+    let mut cmd = cmd
+        .about("tftp-NG – portable TFTP/HTTP/Syslog/DHCP PXE server")
+        .long_about(
+            "tftp-NG – portable TFTP/HTTP/Syslog/DHCP PXE server.\n\n\
+             Without arguments the graphical interface starts. With --headless the services \
+             run without GUI (e.g. as a system service or in scripts).",
+        );
+    for (id, text, value) in help {
+        cmd = cmd.mut_arg(id, |a| {
+            let a = a.help(text);
+            match value {
+                Some(v) => a.value_name(v),
+                None => a,
+            }
+        });
+    }
+    cmd
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
+
+    #[test]
+    fn english_help_replaces_every_argument() {
+        let cmd = localize(Cli::command(), Lang::En);
+        cmd.clone().debug_assert();
+        let help = cmd.clone().render_long_help().to_string();
+        assert!(
+            help.contains("Run without GUI") && help.contains("<MINUTES>"),
+            "{help}"
+        );
+        for arg in cmd
+            .get_arguments()
+            .filter(|a| !matches!(a.get_id().as_str(), "help" | "version"))
+        {
+            let text = arg.get_help().map(ToString::to_string).unwrap_or_default();
+            assert!(
+                !text.contains("ü") && !text.contains(" und ") && !text.contains("Profil "),
+                "nicht übersetzt: {} = {text}",
+                arg.get_id()
+            );
+        }
+    }
+
+    #[test]
+    fn lang_flag_found_before_parsing() {
+        let args = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        assert_eq!(
+            lang_from_args(&args(&["x", "--lang", "en"])),
+            Some(Language::En)
+        );
+        assert_eq!(
+            lang_from_args(&args(&["x", "--lang=DE", "-v"])),
+            Some(Language::De)
+        );
+        assert_eq!(lang_from_args(&args(&["x", "--headless"])), None);
+    }
 
     #[test]
     fn clap_definition_is_consistent() {

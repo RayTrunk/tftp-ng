@@ -1,6 +1,6 @@
 [package]
 name = "tftp-ng"
-version = "0.1.0"
+version = "0.6.1"
 edition = "2024"
 description = "tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server mit GUI und Headless-Modus"
 license = "MIT OR Apache-2.0"
@@ -52,7 +52,7 @@ default = ["gui"]
 gui = ["dep:eframe", "dep:egui_extras", "dep:resvg", "dep:rfd"]
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_NetworkManagement_IpHelper"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_NetworkManagement_IpHelper", "Win32_Globalization"] }
 
 [target."cfg(windows)".build-dependencies]
 winresource = "0.1"

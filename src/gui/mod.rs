@@ -530,6 +530,22 @@ impl GuiApp {
                     self.sup.set_auto_shutdown(minutes);
                 }
             }
+            ui.separator();
+
+            ui.label(crate::tr!("Sprache", "Language"));
+            let mut language = self.config.language;
+            egui::ComboBox::from_id_salt("language")
+                .width(150.0)
+                .selected_text(language.label())
+                .show_ui(ui, |ui| {
+                    for l in crate::i18n::Language::ALL {
+                        ui.selectable_value(&mut language, l, l.label());
+                    }
+                });
+            if language != self.config.language {
+                self.config.language = language;
+                crate::i18n::set(language);
+            }
         });
     }
 

@@ -9,6 +9,7 @@ pub mod config;
 pub mod diag;
 #[cfg(feature = "gui")]
 pub mod gui;
+pub mod i18n;
 pub mod logging;
 pub mod net;
 pub mod oui;

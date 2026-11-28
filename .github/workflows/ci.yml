@@ -89,7 +89,7 @@ jobs:
           mkdir "$dir"
           cp target/${{ matrix.target }}/release/${{ matrix.bin }} README.md LICENSE-MIT LICENSE-APACHE "$dir"/
           if [ "$RUNNER_OS" = Windows ]; then 7z a -bso0 "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: tftp-ng-${{ matrix.name }}
           path: tftp-ng-${{ matrix.name }}.*

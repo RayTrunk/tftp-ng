@@ -2,7 +2,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Result;
-use clap::Parser;
 use tracing::info;
 
 use tftp_ng::cli::Cli;
@@ -37,7 +36,7 @@ fn release_own_console() {
 
 fn run() -> Result<ExitCode> {
     let started = std::time::Instant::now();
-    let cli = Cli::parse();
+    let cli = Cli::parse_localized();
 
     if cli.list_interfaces {
         for iface in net::list_ipv4_interfaces()? {
@@ -55,6 +54,7 @@ fn run() -> Result<ExitCode> {
 
     let config_path = cli.config.clone().unwrap_or_else(default_config_path);
     let mut loaded = Config::load_or_create(&config_path)?;
+    tftp_ng::i18n::set(cli.lang.unwrap_or(loaded.config.language));
 
     if cli.list_profiles {
         for (name, p) in &loaded.config.profiles {

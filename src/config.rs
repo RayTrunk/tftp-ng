@@ -24,6 +24,8 @@ pub const MIN_BLKSIZE: u16 = 8;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// Sprache der Oberfläche und Meldungen (`auto`, `de`, `en`).
+    pub language: crate::i18n::Language,
     /// Profil, das ohne `--profile` geladen wird.
     pub active_profile: String,
     pub profiles: BTreeMap<String, Profile>,
@@ -324,6 +326,7 @@ impl Default for Config {
         );
 
         Self {
+            language: crate::i18n::Language::Auto,
             active_profile: DEFAULT_PROFILE.to_string(),
             profiles,
         }
