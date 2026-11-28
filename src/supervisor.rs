@@ -232,6 +232,7 @@ impl Supervisor {
         let boot_menu = (p.http.enabled && p.http.boot_menu).then(|| BootMenu {
             script: p.dhcp.boot.ipxe_script.clone(),
             http_port: p.http.port,
+            windows_share: Some(p.http.windows_share.clone()).filter(|s| !s.is_empty()),
         });
         if let Some(menu) = &boot_menu {
             let bootable = vfs.enable_boot_menu(menu.clone());

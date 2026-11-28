@@ -35,6 +35,11 @@ impl IsoEntry {
 enum NameMode {
     Iso,
     Joliet,
+    /// UDF (z. B. Windows-ISOs, deren ISO9660-Teil nur eine README enthält).
+    /// `part_start` = erster Sektor der Partition; alle `lba` in `IsoEntry` sind absolut.
+    Udf {
+        part_start: u32,
+    },
 }
 
 #[derive(Debug)]
@@ -92,11 +97,15 @@ impl IsoImage {
             mode: NameMode::Iso,
             cache: Mutex::new(HashMap::new()),
         };
-        // Rock Ridge liefert die vollständigen POSIX-Namen; ohne RR ist Joliet besser
-        // als die kurzen 8.3-Namen der reinen ISO9660-Ebene.
-        if let Some(jroot) = joliet_root {
-            let (_, has_rr) = img.read_dir_raw(&img.root)?;
-            if !has_rr {
+        // Rock Ridge liefert die vollständigen POSIX-Namen. Ohne RR hat UDF Vorrang (bei
+        // Windows-ISOs steht nur dort der eigentliche Inhalt), danach Joliet vor den kurzen
+        // 8.3-Namen der reinen ISO9660-Ebene.
+        let (_, has_rr) = img.read_dir_raw(&img.root)?;
+        if !has_rr {
+            if let Some((root, part_start)) = udf_open(&mut f)? {
+                img.root = root;
+                img.mode = NameMode::Udf { part_start };
+            } else if let Some(jroot) = joliet_root {
                 img.root = IsoEntry {
                     name: String::new(),
                     ..jroot
@@ -141,6 +150,10 @@ impl IsoImage {
         let mut f = File::open(&self.path)?;
         f.seek(SeekFrom::Start(dir.offset()))?;
         f.read_exact(&mut data)?;
+
+        if let NameMode::Udf { part_start } = self.mode {
+            return Ok((udf_read_dir(&mut f, part_start, &data)?, false));
+        }
 
         let mut out: Vec<IsoEntry> = Vec::new();
         let mut any_rr = false;
@@ -234,7 +247,7 @@ fn parse_record(rec: &[u8], mode: NameMode) -> Option<(IsoEntry, bool)> {
                 .collect();
             strip_version(&String::from_utf16_lossy(&units))
         }
-        NameMode::Iso => {
+        NameMode::Iso | NameMode::Udf { .. } => {
             let su_start = 33 + nlen + usize::from(nlen.is_multiple_of(2));
             match rec.get(su_start..).and_then(rock_ridge_name) {
                 Some(n) => {
@@ -254,6 +267,172 @@ fn parse_record(rec: &[u8], mode: NameMode) -> Option<(IsoEntry, bool)> {
         },
         rr,
     ))
+}
+
+// --- UDF (ECMA-167 / OSTA UDF), nur so viel, wie für Windows- und WinPE-ISOs nötig ist ---
+
+/// Tag-Kennungen der UDF-Deskriptoren.
+const UDF_AVDP: u16 = 2;
+const UDF_PARTITION: u16 = 5;
+const UDF_LOGICAL_VOLUME: u16 = 6;
+const UDF_TERMINATOR: u16 = 8;
+const UDF_FILE_SET: u16 = 256;
+const UDF_FILE_ID: u16 = 257;
+const UDF_FILE_ENTRY: u16 = 261;
+const UDF_EXT_FILE_ENTRY: u16 = 266;
+
+fn le16(b: &[u8], at: usize) -> u16 {
+    b.get(at..at + 2)
+        .map_or(0, |s| u16::from_le_bytes([s[0], s[1]]))
+}
+
+fn le32(b: &[u8], at: usize) -> u32 {
+    b.get(at..at + 4)
+        .map_or(0, |s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn read_sector(f: &mut File, lba: u64) -> io::Result<Vec<u8>> {
+    let mut s = vec![0u8; SECTOR as usize];
+    f.seek(SeekFrom::Start(lba * SECTOR))?;
+    f.read_exact(&mut s)?;
+    Ok(s)
+}
+
+/// Sucht ein UDF-Dateisystem. Liefert das Root-Verzeichnis und den Partitionsstart,
+/// `None` wenn das Image kein (unterstütztes) UDF enthält.
+fn udf_open(f: &mut File) -> io::Result<Option<(IsoEntry, u32)>> {
+    let Ok(avdp) = read_sector(f, 256) else {
+        return Ok(None);
+    };
+    if le16(&avdp, 0) != UDF_AVDP || le32(&avdp, 12) != 256 {
+        return Ok(None);
+    }
+    let vds_sectors = le32(&avdp, 16) / SECTOR as u32;
+    let vds_loc = le32(&avdp, 20);
+    let (mut part_start, mut fsd) = (None, None);
+    for i in 0..vds_sectors.min(64) {
+        let s = read_sector(f, u64::from(vds_loc) + u64::from(i))?;
+        match le16(&s, 0) {
+            UDF_PARTITION => part_start = Some(le32(&s, 188)),
+            UDF_LOGICAL_VOLUME => {
+                if le32(&s, 212) != SECTOR as u32 {
+                    return Ok(None);
+                }
+                fsd = Some(le32(&s, 252));
+            }
+            UDF_TERMINATOR => break,
+            _ => {}
+        }
+    }
+    let (Some(part_start), Some(fsd)) = (part_start, fsd) else {
+        return Ok(None);
+    };
+    let fsd = read_sector(f, u64::from(part_start) + u64::from(fsd))?;
+    if le16(&fsd, 0) != UDF_FILE_SET {
+        return Ok(None);
+    }
+    let root = udf_file_entry(f, part_start, le32(&fsd, 404), String::new())?;
+    Ok(root.filter(|r| r.is_dir).map(|r| (r, part_start)))
+}
+
+/// Liest einen File Entry und bildet ihn auf einen zusammenhängenden Bereich im Image ab.
+/// `None` für Einträge, die so nicht auslieferbar sind (Inline-Daten, verstreute Extents).
+fn udf_file_entry(
+    f: &mut File,
+    part_start: u32,
+    lbn: u32,
+    name: String,
+) -> io::Result<Option<IsoEntry>> {
+    let s = read_sector(f, u64::from(part_start) + u64::from(lbn))?;
+    let (ea_len_at, ad_base) = match le16(&s, 0) {
+        UDF_FILE_ENTRY => (168, 176),
+        UDF_EXT_FILE_ENTRY => (208, 216),
+        _ => return Ok(None),
+    };
+    let is_dir = s[16 + 11] == 4;
+    let ad_size = match le16(&s, 16 + 18) & 7 {
+        0 => 8,  // short_ad
+        1 => 16, // long_ad
+        _ => return Ok(None),
+    };
+    let size = s
+        .get(56..64)
+        .map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap_or_default()));
+    let start_ad = ad_base + le32(&s, ea_len_at) as usize;
+    let Some(ads) = s.get(start_ad..start_ad + le32(&s, ea_len_at + 4) as usize) else {
+        return Ok(None);
+    };
+    let mut first: Option<u64> = None;
+    let mut end = 0u64;
+    for ad in ads.chunks_exact(ad_size) {
+        let raw = le32(ad, 0);
+        let len = u64::from(raw & 0x3FFF_FFFF);
+        if len == 0 {
+            break;
+        }
+        if raw >> 30 != 0 {
+            return Ok(None); // nicht aufgezeichnet oder Fortsetzungsblock
+        }
+        let pos = (u64::from(part_start) + u64::from(le32(ad, 4))) * SECTOR;
+        match first {
+            None => first = Some(pos),
+            Some(_) if pos != end => return Ok(None),
+            Some(_) => {}
+        }
+        end = pos + len;
+    }
+    let lba = first.map_or(Some(0), |p| u32::try_from(p / SECTOR).ok());
+    Ok(lba.map(|lba| IsoEntry {
+        name,
+        is_dir,
+        lba,
+        size,
+    }))
+}
+
+/// Parst die File Identifier Descriptors eines UDF-Verzeichnisses.
+fn udf_read_dir(f: &mut File, part_start: u32, data: &[u8]) -> io::Result<Vec<IsoEntry>> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while let Some(d) = data.get(pos..pos + 38)
+        && le16(d, 0) == UDF_FILE_ID
+    {
+        let chars = d[18];
+        let l_fi = d[19] as usize;
+        let l_iu = le16(d, 36) as usize;
+        let name_at = pos + 38 + l_iu;
+        let raw = data.get(name_at..name_at + l_fi).unwrap_or_default();
+        pos += (38 + l_iu + l_fi).div_ceil(4) * 4;
+        // Bit 2 = gelöscht, Bit 3 = Elternverzeichnis.
+        if chars & 0x0C != 0 {
+            continue;
+        }
+        let name = udf_name(raw);
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(e) = udf_file_entry(f, part_start, le32(d, 24), name)? {
+            out.push(e);
+        }
+    }
+    Ok(out)
+}
+
+/// OSTA-CS0-Namen: erstes Byte 8 = 8 Bit pro Zeichen, 16 = UTF-16BE.
+fn udf_name(raw: &[u8]) -> String {
+    match raw.split_first() {
+        Some((8, rest)) => rest.iter().map(|&b| char::from(b)).collect(),
+        Some((16, rest)) => {
+            let units: Vec<u16> = rest
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_be_bytes(*c))
+                .collect();
+            String::from_utf16_lossy(&units)
+        }
+        _ => String::new(),
+    }
 }
 
 fn strip_version(name: &str) -> String {
@@ -405,6 +584,158 @@ mod tests {
             img.lookup(&["readme.txt".into(), "x".into()])
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    /// ISO9660-Teil mit leerem Root (wie bei Windows-ISOs), Inhalt nur im UDF-Teil:
+    /// `/bootmgr` (10 Byte) und `/SOURCES/boot.wim` (2148 Byte in zwei Extents, EFE).
+    fn build_udf_iso(path: &Path) -> Vec<u8> {
+        const PART: usize = 300;
+        let sec = |n: usize| n * SECTOR as usize;
+        let mut img = vec![0u8; sec(PART + 10)];
+        let put16 = |img: &mut Vec<u8>, at: usize, v: u16| {
+            img[at..at + 2].copy_from_slice(&v.to_le_bytes())
+        };
+        let put32 = |img: &mut Vec<u8>, at: usize, v: u32| {
+            img[at..at + 4].copy_from_slice(&v.to_le_bytes())
+        };
+
+        // ISO9660: PVD mit leerem Root-Verzeichnis (Sektor 20) und Terminator.
+        img[sec(16)] = 1;
+        img[sec(16) + 1..sec(16) + 6].copy_from_slice(b"CD001");
+        let r = sec(16) + 156;
+        img[r] = 34;
+        put32(&mut img, r + 2, 20);
+        put32(&mut img, r + 10, SECTOR as u32);
+        img[r + 25] = 2;
+        img[r + 32] = 1;
+        img[sec(17)] = 255;
+        img[sec(17) + 1..sec(17) + 6].copy_from_slice(b"CD001");
+
+        // UDF: AVDP → VDS (Sektor 32–34) → FSD (Partition-LBN 0).
+        put16(&mut img, sec(256), UDF_AVDP);
+        put32(&mut img, sec(256) + 12, 256);
+        put32(&mut img, sec(256) + 16, 3 * SECTOR as u32);
+        put32(&mut img, sec(256) + 20, 32);
+        put16(&mut img, sec(32), UDF_PARTITION);
+        put32(&mut img, sec(32) + 188, PART as u32);
+        put16(&mut img, sec(33), UDF_LOGICAL_VOLUME);
+        put32(&mut img, sec(33) + 212, SECTOR as u32);
+        put32(&mut img, sec(33) + 252, 0);
+        put16(&mut img, sec(34), UDF_TERMINATOR);
+        put16(&mut img, sec(PART), UDF_FILE_SET);
+        put32(&mut img, sec(PART) + 404, 1);
+
+        // File Entry: Typ, Größe, short_ads (Partition-LBN, Länge).
+        let fe =
+            |img: &mut Vec<u8>, lbn: usize, ext: bool, dir: bool, size: u64, ads: &[(u32, u32)]| {
+                let at = sec(PART + lbn);
+                let (tag, ea, base) = if ext {
+                    (UDF_EXT_FILE_ENTRY, 208, 216)
+                } else {
+                    (UDF_FILE_ENTRY, 168, 176)
+                };
+                img[at..at + 2].copy_from_slice(&tag.to_le_bytes());
+                img[at + 16 + 11] = if dir { 4 } else { 5 };
+                img[at + 56..at + 64].copy_from_slice(&size.to_le_bytes());
+                img[at + ea + 4..at + ea + 8]
+                    .copy_from_slice(&(ads.len() as u32 * 8).to_le_bytes());
+                for (i, (pos, len)) in ads.iter().enumerate() {
+                    let a = at + base + i * 8;
+                    img[a..a + 4].copy_from_slice(&len.to_le_bytes());
+                    img[a + 4..a + 8].copy_from_slice(&pos.to_le_bytes());
+                }
+            };
+        let fid = |name: &[u8], chars: u8, icb: u32| {
+            let mut d = vec![0u8; 38];
+            d[0..2].copy_from_slice(&UDF_FILE_ID.to_le_bytes());
+            d[18] = chars;
+            d[19] = name.len() as u8;
+            d[24..28].copy_from_slice(&icb.to_le_bytes());
+            d.extend_from_slice(name);
+            d.resize(d.len().div_ceil(4) * 4, 0);
+            d
+        };
+        let utf16 = |s: &str| {
+            let mut v = vec![16u8];
+            for u in s.encode_utf16() {
+                v.extend_from_slice(&u.to_be_bytes());
+            }
+            v
+        };
+
+        let mut root = fid(b"", 0x0A, 1);
+        root.extend(fid(b"\x08SOURCES", 0x02, 3));
+        root.extend(fid(b"\x08bootmgr", 0, 5));
+        root.extend(fid(b"\x08deleted", 0x04, 5));
+        fe(
+            &mut img,
+            1,
+            false,
+            true,
+            root.len() as u64,
+            &[(2, root.len() as u32)],
+        );
+        img[sec(PART + 2)..sec(PART + 2) + root.len()].copy_from_slice(&root);
+
+        let mut sources = fid(b"", 0x0A, 1);
+        sources.extend(fid(&utf16("boot.wim"), 0, 6));
+        fe(
+            &mut img,
+            3,
+            false,
+            true,
+            sources.len() as u64,
+            &[(4, sources.len() as u32)],
+        );
+        img[sec(PART + 4)..sec(PART + 4) + sources.len()].copy_from_slice(&sources);
+
+        fe(&mut img, 5, false, false, 10, &[(7, 10)]);
+        img[sec(PART + 7)..sec(PART + 7) + 10].copy_from_slice(b"bootmgr!!!");
+        fe(&mut img, 6, true, false, 2148, &[(8, 2048), (9, 100)]);
+        let wim: Vec<u8> = (0..2148u32).map(|i| (i % 253) as u8).collect();
+        img[sec(PART + 8)..sec(PART + 8) + 2148].copy_from_slice(&wim);
+
+        std::fs::write(path, &img).unwrap();
+        wim
+    }
+
+    #[test]
+    fn reads_udf_when_iso9660_part_is_a_stub() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("win.iso");
+        let wim = build_udf_iso(&path);
+
+        let img = IsoImage::open(&path).unwrap();
+        let names: Vec<_> = img
+            .read_dir(img.root())
+            .unwrap()
+            .iter()
+            .map(|e| (e.name.clone(), e.is_dir))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("SOURCES".to_string(), true),
+                ("bootmgr".to_string(), false)
+            ],
+            "gelöschte Einträge und Elternverweis fehlen"
+        );
+
+        let raw = std::fs::read(&path).unwrap();
+        let w = img
+            .lookup(&["sources".into(), "BOOT.WIM".into()])
+            .unwrap()
+            .unwrap();
+        assert_eq!(w.size, 2148);
+        assert_eq!(
+            &raw[w.offset() as usize..w.offset() as usize + 2148],
+            &wim[..]
+        );
+        let b = img.lookup(&["bootmgr".into()]).unwrap().unwrap();
+        assert_eq!(
+            &raw[b.offset() as usize..b.offset() as usize + 10],
+            b"bootmgr!!!"
         );
     }
 

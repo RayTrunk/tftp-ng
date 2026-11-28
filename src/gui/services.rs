@@ -149,11 +149,22 @@ fn http_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.checkbox(&mut p.http.allow_upload, crate::tr!("erlauben (nur ins Upload-Jail)", "allow (only into the upload jail)"));
                 ui.end_row();
                 ui.label(crate::tr!("Bootmenü", "Boot menu"));
-                ui.checkbox(&mut p.http.boot_menu, crate::tr!("für Live-ISOs erzeugen", "generate for live ISOs"))
+                ui.checkbox(&mut p.http.boot_menu, crate::tr!("für eingebundene ISOs erzeugen", "generate for mounted ISOs"))
                     .on_hover_text(crate::trf!(
-                        "Fehlt {} im Root-Verzeichnis, wird ein iPXE-Menü für die eingebundenen Live-ISOs (Debian-Live-Aufbau) ausgeliefert. Eine eigene Datei hat Vorrang.", "If {} is missing from the root directory, an iPXE menu for the mounted live ISOs (Debian live layout) is served. Your own file takes precedence.",
+                        "Fehlt {} im Root-Verzeichnis, wird ein iPXE-Menü für die eingebundenen ISOs ausgeliefert: Debian Live, Ubuntu, Arch, Fedora/RHEL und Windows (mit wimboot im Root). Eine eigene Datei hat Vorrang.", "If {} is missing from the root directory, an iPXE menu for the mounted ISOs is served: Debian Live, Ubuntu, Arch, Fedora/RHEL and Windows (with wimboot in the root). Your own file takes precedence.",
                         p.dhcp.boot.ipxe_script
                     ));
+                ui.end_row();
+                ui.label(crate::tr!("Windows-Freigabe", "Windows share"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut p.http.windows_share)
+                        .hint_text(r"\\server\win11")
+                        .desired_width(220.0),
+                )
+                .on_hover_text(crate::tr!(
+                    "SMB-Freigabe mit dem entpackten Inhalt der Windows-ISO. Gesetzt: Der Windows-Eintrag im Bootmenü verbindet sich damit und startet setup.exe von dort. Leer: Windows PE startet, Setup findet aber keine Installationsdateien.",
+                    "SMB share with the extracted contents of the Windows ISO. Set: the Windows entry in the boot menu connects to it and starts setup.exe from there. Empty: Windows PE starts, but setup finds no installation files."
+                ));
                 ui.end_row();
                 ui.label(crate::tr!("Eigenes Root", "Custom root"));
                 widgets::opt_path_field(ui, "http-root", &mut p.http.root_dir, 220.0);

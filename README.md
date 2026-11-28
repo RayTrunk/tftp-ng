@@ -15,7 +15,7 @@ ISO mounting, diagnostics and safeguards:
 | **TFTP** | RFC 1350, option negotiation RFC 2347/2348/2349 (`blksize`, `tsize`, `timeout`), RFC 7440 `windowsize`, read-only by default, upload jail, path traversal protection, netascii |
 | **HTTP** | GET/HEAD with `Range`, directory listings, UEFI HTTP boot, optional PUT/POST upload into the jail |
 | **Templates** | Render missing device files (`SEP<MAC>.cnf.xml`, `<MAC>.cfg` …) from templates with placeholders |
-| **ISO mount** | Serve `.iso` images under `/iso/<name>/` via TFTP and HTTP without extracting them; for Debian Live ISOs tftp-NG generates an iPXE boot menu as long as there is no `boot.ipxe` of your own |
+| **ISO mount** | Serve `.iso` images (ISO9660, Joliet, Rock Ridge, UDF) under `/iso/<name>/` via TFTP and HTTP without extracting them, the whole image as `/iso/<name>.iso`; as long as there is no `boot.ipxe` of your own, tftp-NG generates an iPXE boot menu for Debian Live, Ubuntu, Arch, Fedora/RHEL and Windows ISOs (see [Boot menu](#boot-menu-for-mounted-isos)) |
 | **Syslog** | RFC 3164 & 5424, filter by severity/source/full text, export, capture to file |
 | **DHCP / ProxyDHCP** | Pool, option 66/67, architecture detection (option 93), iPXE chainload switch (option 77), UEFI HTTP boot (option 60 `HTTPClient`), PXE port 4011 |
 | **Diagnostics** | Rogue DHCP scan showing MAC and vendor of the foreign server, port conflicts, TFTP loopback test, firewall hints |
@@ -97,7 +97,8 @@ max_windowsize = 64
 [profiles.pxe-install.http]
 enabled = true
 port = 8080
-boot_menu = true                  # no boot.ipxe: generate a menu for live ISOs (Debian Live layout)
+boot_menu = true                  # no boot.ipxe: generate a menu for the mounted ISOs
+windows_share = ''                # e.g. '\\server\win11': Windows setup installs from this SMB share
 
 [profiles.pxe-install.dhcp]
 enabled = true
@@ -125,6 +126,34 @@ These placeholders are available in templates:
 `{{CLIENT_IP}}`, `{{CLIENT_MAC}}` (`aa:bb:…`), `{{CLIENT_MAC_RAW}}` (`aabb…`), `{{CLIENT_MAC_UPPER}}` (`AABB…`),
 `{{SERVER_IP}}`, `{{FILENAME}}`, `{{TIMESTAMP}}` (RFC 3339, local time), `{{DATE}}` (`YYYY-MM-DD`). The MAC comes from the
 DHCP lease table or is read from the file name.
+
+## Boot menu for mounted ISOs
+
+If the iPXE script (`dhcp.boot.ipxe_script`, usually `boot.ipxe`) is missing from the root directory, tftp-NG
+generates a menu from the mounted ISOs. Kernel and initrd come from the ISO via HTTP; the system then fetches its
+root file system itself. Tested in QEMU with the ISOs named here (BIOS, iPXE):
+
+| System | Detected by | How the root file system is loaded | Tested with |
+|---|---|---|---|
+| Debian Live (Kali, Clonezilla …) | `live/vmlinuz*`, `live/*.squashfs` | `fetch=` loads the squashfs | Butterbian (real hardware, UEFI) |
+| Ubuntu, Mint, Zorin (casper) | `casper/vmlinuz*` | `url=` loads the **whole ISO into RAM**: the client needs about twice the ISO size in RAM | Rescuezilla 2.6.2 (Ubuntu 26.04) with 6 GB |
+| Arch Linux and archiso derivatives | `<dir>/boot/x86_64/vmlinuz*` plus `<dir>/x86_64/airootfs.*` | `archiso_http_srv=` | Arch 2026.08, SystemRescue 13.01 |
+| Fedora, RHEL, Alma, Rocky | `images/pxeboot/vmlinuz` or `boot/x86_64/loader/linux` | Live: `root=live:` with `LiveOS/squashfs.img`; installer DVD: `inst.repo=` | Fedora 44 COSMIC Live |
+| Windows, WinPE | `sources/boot.wim`, `boot/bcd`, `boot/boot.sdi` | [wimboot](https://ipxe.org/wimboot) (put the file `wimboot` into the root directory) | Windows 11 25H2 (UEFI, up to `install.bat`) |
+
+**Windows setup needs an SMB share.** The `boot.wim` of an installation ISO only starts Windows PE with Setup;
+Setup then looks for `sources/install.wim`, which TFTP and HTTP cannot provide. Copy the contents of the ISO to a
+share and enter it as `windows_share` (GUI: "Services" tab, HTTP). tftp-NG then injects a `winpeshl.ini` and an
+`install.bat` through wimboot; they start the network (`wpeinit`), connect the share with `net use` (asking for
+user name and password if needed) and run `setup.exe` from it, following [ipxe.org/howto/winpe](https://ipxe.org/howto/winpe).
+Without a share the entry still boots Windows PE, which is enough for WinPE-based rescue ISOs.
+
+wimboot needs a current iPXE. The old iPXE ROM built into QEMU/Proxmox VMs announces itself as iPXE and therefore gets
+the menu directly; wimboot then stops with "Bad CPIO magic" under BIOS. Real PXE clients first load `undionly.kpxe`
+or `ipxe.efi` from tftp-NG and are not affected.
+
+Not detected: Manjaro/miso, Artix, Alpine, Debian installer (netinst) and installers with their own layouts.
+For those, write your own `boot.ipxe`.
 
 ## Operation: ports, firewall, network cards, startup time
 

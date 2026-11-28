@@ -264,20 +264,42 @@ impl Vfs {
             && !self.isos.is_empty()
         {
             if parts.len() == 1 {
-                return Ok(Entry::Dir(
-                    self.isos
-                        .keys()
-                        .map(|n| DirEntry {
-                            name: n.clone(),
-                            is_dir: true,
-                            size: 0,
-                            modified: None,
-                        })
-                        .collect(),
-                ));
+                let mut list = Vec::new();
+                for (name, img) in &self.isos {
+                    list.push(DirEntry {
+                        name: name.clone(),
+                        is_dir: true,
+                        size: 0,
+                        modified: None,
+                    });
+                    let meta = std::fs::metadata(img.path()).ok();
+                    list.push(DirEntry {
+                        name: format!("{name}.iso"),
+                        is_dir: false,
+                        size: meta.as_ref().map_or(0, std::fs::Metadata::len),
+                        modified: meta.and_then(|m| m.modified().ok()),
+                    });
+                }
+                return Ok(Entry::Dir(list));
             }
-            if let Some(img) = self.isos.get(&parts[1].to_lowercase()) {
+            let wanted = parts[1].to_lowercase();
+            if let Some(img) = self.isos.get(&wanted) {
                 return iso_lookup(img, &parts[2..]);
+            }
+            // `/iso/<name>.iso` = das ganze Image (Ubuntu lädt es per `url=` in den RAM).
+            if parts.len() == 2
+                && let Some(img) = wanted.strip_suffix(".iso").and_then(|n| self.isos.get(n))
+            {
+                let meta = std::fs::metadata(img.path())?;
+                return Ok(Entry::File(Content {
+                    source: Source::Slice {
+                        path: img.path().to_path_buf(),
+                        offset: 0,
+                    },
+                    len: meta.len(),
+                    kind: ContentKind::Iso,
+                    modified: meta.modified().ok(),
+                }));
             }
         }
 
@@ -364,6 +386,13 @@ impl Vfs {
 
     fn render_boot_menu(&self, parts: &[String], client: &ClientInfo) -> Option<Content> {
         let (menu, isos) = self.boot_menu.as_ref()?;
+        // Hilfsdateien für Windows-Setup von der Freigabe (siehe `bootmenu::winpe_file`).
+        if let ([dir, file], Some(share)) = (parts, &menu.windows_share)
+            && dir.eq_ignore_ascii_case(bootmenu::WINPE_DIR)
+        {
+            let text = bootmenu::winpe_file(file, share)?;
+            return Some(Content::memory(text.into_bytes(), ContentKind::Template));
+        }
         let [name] = parts else { return None };
         if !name.eq_ignore_ascii_case(&menu.script) || isos.is_empty() {
             return None;
@@ -372,7 +401,18 @@ impl Vfs {
             "{name} fehlt im Root-Verzeichnis – Bootmenü für eingebundene ISOs erzeugt",
             "{name} missing in root directory – boot menu generated for mounted ISOs"
         ));
-        let script = bootmenu::render(client.server_ip, menu.http_port, isos);
+        // wimboot (für Windows-ISOs) kann der Nutzer auch nachträglich ins Root legen.
+        let wimboot = matches!(
+            self.find_real(&[bootmenu::WIMBOOT.to_string()]),
+            Ok(Some(_))
+        );
+        let script = bootmenu::render(
+            client.server_ip,
+            menu.http_port,
+            isos,
+            wimboot,
+            menu.windows_share.as_deref(),
+        );
         Some(Content::memory(script.into_bytes(), ContentKind::Template))
     }
 

@@ -155,6 +155,10 @@ pub struct HttpConfig {
     /// Fehlt das iPXE-Skript (`dhcp.boot.ipxe_script`), ein Bootmenü für die eingebundenen
     /// Live-ISOs erzeugen.
     pub boot_menu: bool,
+    /// SMB-Freigabe mit dem entpackten Inhalt einer Windows-ISO (`\\server\freigabe`).
+    /// Gesetzt: Windows-Einträge im Bootmenü verbinden sich damit und starten `setup.exe`
+    /// von dort. Leer: nur Windows PE bzw. Setup ohne Installationsquelle.
+    pub windows_share: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -285,6 +289,7 @@ impl Default for HttpConfig {
             root_dir: None,
             allow_upload: false,
             boot_menu: true,
+            windows_share: String::new(),
         }
     }
 }
@@ -589,6 +594,18 @@ impl Profile {
             bail!(
                 "{}",
                 crate::tr!("http.port darf nicht 0 sein", "http.port must not be 0")
+            );
+        }
+        let share = &self.http.windows_share;
+        if !share.is_empty()
+            && (!share.starts_with("\\\\") || share.contains(['"', '\r', '\n', '&', '|']))
+        {
+            bail!(
+                "{}",
+                crate::trf!(
+                    "http.windows_share muss die Form \\\\server\\freigabe haben (ist: {share})",
+                    "http.windows_share must look like \\\\server\\share (is: {share})"
+                )
             );
         }
         if self.syslog.enabled && self.syslog.port == 0 {
