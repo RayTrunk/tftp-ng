@@ -188,7 +188,11 @@ pub fn init(log_file: Option<&Path>, verbosity: u8) -> Result<LogBuffer> {
     let buffer = LogBuffer::default();
     tracing_subscriber::registry()
         .with(filter)
-        .with(fmt::layer().with_target(true))
+        .with(
+            fmt::layer()
+                .with_target(true)
+                .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout())),
+        )
         .with(file_layer)
         .with(BufferLayer {
             buffer: buffer.clone(),
