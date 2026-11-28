@@ -296,6 +296,17 @@ async fn read_session(
         token,
     )
     .await;
+    if let Err(e) = &result
+        && is_size_probe(e, oack.is_some(), transfer.bytes())
+    {
+        info!(
+            target: "tftp",
+            "RRQ {} von {peer}: Größenabfrage beendet (Client bricht nach OACK ab, typisch für UEFI-PXE; die Datei wird gleich erneut angefordert)",
+            req.filename
+        );
+        transfer.finish(Ok(()));
+        return;
+    }
     finish(
         &transfer,
         sock,
@@ -306,6 +317,12 @@ async fn read_session(
         result,
     )
     .await;
+}
+
+/// UEFI-Firmware fragt Dateien oft zuerst nur mit `tsize` an und bricht nach der OACK mit
+/// ERROR 8 (Option-Verhandlung abgelehnt) ab. Das ist kein Fehler, sondern eine Größenabfrage.
+fn is_size_probe(e: &TransferError, oack_sent: bool, bytes_sent: u64) -> bool {
+    oack_sent && bytes_sent == 0 && matches!(e, TransferError::Peer { code: 8, .. })
 }
 
 async fn write_session(
@@ -459,6 +476,25 @@ async fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn error_8_after_oack_is_a_size_probe() {
+        let abort = |code| TransferError::Peer {
+            code,
+            message: "User aborted the transfer".into(),
+        };
+        assert!(is_size_probe(&abort(8), true, 0));
+        assert!(
+            !is_size_probe(&abort(8), false, 0),
+            "ohne OACK keine Größenabfrage"
+        );
+        assert!(
+            !is_size_probe(&abort(8), true, 512),
+            "Abbruch mitten im Transfer bleibt ein Fehler"
+        );
+        assert!(!is_size_probe(&abort(0), true, 0));
+        assert!(!is_size_probe(&TransferError::Timeout, true, 0));
+    }
 
     #[test]
     fn human_readable_sizes() {
