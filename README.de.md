@@ -6,7 +6,7 @@
 
 Portabler Nachfolger für `tftpd64`: eine einzelne Executable für Windows und Linux,
 mit GUI für Ad-hoc-Einsätze und Headless-Modus für Automatisierung.
-Projektseite (englisch): **https://raytrunk.github.io/tftp-ng/**
+Projektseite: **https://raytrunk.github.io/tftp-ng/de/**
 
 ![tftp-NG: Live-Log mit TFTP-, HTTP-, DHCP- und Syslog-Verkehr](docs/screenshots/de-dashboard.png)
 
