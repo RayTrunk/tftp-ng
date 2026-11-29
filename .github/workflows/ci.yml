@@ -130,3 +130,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "tftp-NG $GITHUB_REF_NAME" --generate-notes
+      # Der eigene Scoop-Bucket (bucket/tftp-ng.json) zeigt danach auf das neue Release.
+      # Pushes mit dem GITHUB_TOKEN lösen keine weiteren Workflows aus.
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          path: repo
+      - name: Scoop-Bucket aktualisieren
+        working-directory: repo
+        run: |
+          python3 packaging/update-scoop-bucket.py "$GITHUB_REF_NAME" ../dist/tftp-ng-windows-x64.zip
+          if git diff --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Scoop-Bucket: ${GITHUB_REF_NAME#v}"
+          git push
