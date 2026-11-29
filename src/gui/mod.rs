@@ -5,6 +5,7 @@
 mod dashboard;
 mod dhcp;
 mod diag;
+mod help;
 mod services;
 mod settings;
 mod syslog;
@@ -53,16 +54,18 @@ enum Tab {
     Syslog,
     Diag,
     Settings,
+    Help,
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [
+    const ALL: [Tab; 7] = [
         Tab::Dashboard,
         Tab::Services,
         Tab::Dhcp,
         Tab::Syslog,
         Tab::Diag,
         Tab::Settings,
+        Tab::Help,
     ];
 
     fn label(self) -> &'static str {
@@ -73,6 +76,7 @@ impl Tab {
             Tab::Syslog => "Syslog",
             Tab::Diag => crate::tr!("Diagnose & Sicherheit", "Diagnostics & Security"),
             Tab::Settings => crate::tr!("Einstellungen", "Settings"),
+            Tab::Help => crate::tr!("Hilfe", "Help"),
         }
     }
 }
@@ -125,6 +129,10 @@ pub struct GuiApp {
     // TFTP & HTTP
     new_iso: String,
     new_rule: (String, String),
+
+    // Hilfe
+    help_search: String,
+    help_chapter: usize,
 }
 
 pub fn run(init: GuiInit) -> anyhow::Result<()> {
@@ -196,6 +204,8 @@ impl GuiApp {
             whitelist_profile: String::new(),
             new_iso: String::new(),
             new_rule: (String::new(), String::new()),
+            help_search: String::new(),
+            help_chapter: 0,
         };
         #[cfg(debug_assertions)]
         app.apply_debug_env();
@@ -217,7 +227,13 @@ impl GuiApp {
                 "syslog" => self.tab = Tab::Syslog,
                 "diag" => self.tab = Tab::Diag,
                 "settings" => self.tab = Tab::Settings,
-                _ => {}
+                "help" => self.tab = Tab::Help,
+                _ => {
+                    if let Some(n) = part.strip_prefix("help=").and_then(|n| n.parse().ok()) {
+                        self.tab = Tab::Help;
+                        self.help_chapter = n;
+                    }
+                }
             }
         }
     }
@@ -794,6 +810,9 @@ impl eframe::App for GuiApp {
         if let Some(t) = self.started.take() {
             tracing::info!(target: "core", "{}", crate::trf!("GUI bereit nach {} ms", "GUI ready after {} ms", t.elapsed().as_millis()));
         }
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::F1)) {
+            self.tab = Tab::Help;
+        }
 
         egui::Panel::top("top")
             .frame(
@@ -844,6 +863,7 @@ impl eframe::App for GuiApp {
                     Tab::Syslog => syslog::show(self, ui),
                     Tab::Diag => diag::show(self, ui),
                     Tab::Settings => settings::show(self, ui),
+                    Tab::Help => help::show(self, ui),
                 }
             });
 

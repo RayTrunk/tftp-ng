@@ -1,0 +1,149 @@
+# tftp-NG Hilfe
+
+## Schnellstart
+
+1. Oben ein **Profil** wählen, zum Beispiel `pxe-install` zum Booten über das Netz oder `default` für einfaches TFTP.
+2. Das **Interface** wählen, auf dem die Dienste lauschen. `0.0.0.0` heißt alle Netzwerkkarten. Für DHCP besser eine bestimmte Karte wählen.
+3. Das **Root-Verzeichnis** festlegen. Daraus liefern TFTP und HTTP die Dateien.
+4. **Dienste starten** drücken. Im Tab „Dashboard / Live-Log“ erscheinen Anfragen und Transfers sofort.
+5. Änderungen mit **Speichern** dauerhaft in `tftp-ng.toml` übernehmen.
+
+Vor dem ersten Einsatz in einem fremden Netz lohnt sich der Self-Check im Tab „Diagnose & Sicherheit“.
+
+## Profile und Konfigurationsdatei
+
+Alle Einstellungen stehen in `tftp-ng.toml` neben dem Programm. Fehlt die Datei, legt tftp-NG sie mit vier Profilen an:
+
+- `default`: TFTP und HTTP, nur lesen
+- `pxe-install`: Netzwerk-Boot mit ProxyDHCP und HTTP
+- `voip-provisioning`: Telefone mit gerätespezifischen Templates versorgen
+- `router-recovery`: Firmware per TFTP auf Router und Switches spielen
+
+Über **Verwalten…** lassen sich Profile umbenennen, kopieren und löschen. Relative Pfade beziehen sich auf den Ordner der Konfigurationsdatei. So können Programm, Konfiguration und Root zusammen auf einem USB-Stick liegen.
+
+Werte von der Kommandozeile (`-p`, `-i`, `-r`, `--auto-shutdown`, `--lang`) gelten nur für die Sitzung. „Speichern“ schreibt sie nur, wenn du das Feld selbst änderst.
+
+## Dashboard und Live-Log
+
+Das Dashboard zeigt aktive Transfers, DHCP/PXE-Clients, Syslog-Meldungen und die verbleibende Zeit bis zum Auto-Stopp. Darunter läuft das Log aller Dienste.
+
+- Mit den Dienst-Schaltern blendest du einzelne Dienste aus.
+- **Suche** filtert nach Text, **Mitlaufen** springt immer zur neuesten Zeile.
+- **Exportieren…** speichert das Log als Textdatei.
+
+## TFTP
+
+TFTP lauscht standardmäßig auf UDP-Port 69 und ist **nur lesend**. Unterstützt werden `blksize`, `tsize`, `timeout` und `windowsize`. Pfade außerhalb des Root-Verzeichnisses werden abgewiesen.
+
+- **Schreiben (WRQ) erlauben**: Clients dürfen Dateien hochladen, aber nur ins Upload-Verzeichnis.
+- Vorhandene Dateien werden nie überschrieben, außer du schaltest **überschreiben** ein.
+- Die Tabelle unten zeigt laufende und abgeschlossene Transfers mit Fortschritt.
+
+## HTTP
+
+HTTP liefert dieselben Dateien wie TFTP, standardmäßig auf TCP-Port 8080. Es unterstützt `Range`-Anfragen und Verzeichnislisten. iPXE und UEFI-HTTP-Boot laden große Dateien wie Kernel und initrd über HTTP deutlich schneller als über TFTP.
+
+Uploads per PUT oder POST lassen sich einschalten. Sie landen ebenfalls nur im Upload-Verzeichnis.
+
+## ISO-Images einbinden
+
+ISO-Images werden nicht entpackt, sondern direkt ausgeliefert. Im Tab „TFTP & HTTP“ den Pfad zur `.iso` eintragen und **Hinzufügen** drücken.
+
+- Inhalt: `/iso/<name>/…` über TFTP und HTTP
+- Das ganze Image: `/iso/<name>.iso`
+- Unterstützt: ISO9660, Joliet, Rock Ridge und UDF (Windows-ISOs)
+
+## Bootmenü für ISOs
+
+Liegt im Root kein eigenes `boot.ipxe`, erzeugt tftp-NG ein iPXE-Menü aus den eingebundenen ISOs. Erkannt werden:
+
+| System | Hinweis |
+|---|---|
+| Debian Live, Kali, Clonezilla | lädt das squashfs per HTTP |
+| Ubuntu, Mint, Zorin | lädt die ganze ISO in den RAM: etwa doppelte ISO-Größe an RAM nötig |
+| Arch Linux, SystemRescue, archiso | lädt das Root-Dateisystem per HTTP |
+| Fedora, RHEL, Alma, Rocky | Live-Image oder Installer mit `inst.repo=` |
+| Windows, WinPE | braucht die Datei `wimboot` im Root |
+
+Nicht erkannt werden Manjaro, Artix, Alpine und der Debian-Installer. Dafür ein eigenes `boot.ipxe` schreiben.
+
+## Windows über das Netz installieren
+
+Das Bootmenü startet Windows PE mit Setup aus der ISO. Die eigentlichen Installationsdateien (`sources/install.wim`) kann Setup aber nicht über TFTP oder HTTP holen.
+
+1. Den Inhalt der Windows-ISO in eine SMB-Freigabe kopieren, zum Beispiel `\\server\win11`.
+2. Die Freigabe im Tab „TFTP & HTTP“ unter **Windows-Freigabe** eintragen.
+3. Die Datei `wimboot` von ipxe.org ins Root-Verzeichnis legen.
+
+Beim Booten startet Windows PE das Netzwerk, verbindet die Freigabe und startet `setup.exe` von dort. Fehlen Rechte, fragt es nach Benutzername und Passwort.
+
+## Templates
+
+Templates erzeugen fehlende Gerätedateien beim Abruf, etwa `SEP<MAC>.cnf.xml` für Cisco-Telefone. Eine Regel verbindet ein **Muster** wie `sep*.cnf.xml` mit einer Vorlagendatei.
+
+Platzhalter in Vorlagen:
+
+- `{{CLIENT_IP}}`, `{{SERVER_IP}}`, `{{FILENAME}}`
+- `{{CLIENT_MAC}}` (`aa:bb:…`), `{{CLIENT_MAC_RAW}}` (`aabb…`), `{{CLIENT_MAC_UPPER}}` (`AABB…`)
+- `{{TIMESTAMP}}` (RFC 3339), `{{DATE}}` (`JJJJ-MM-TT`)
+
+Die MAC stammt aus der DHCP-Lease-Tabelle oder aus dem Dateinamen.
+
+## DHCP und PXE
+
+Es gibt zwei Betriebsarten:
+
+- **ProxyDHCP (nur PXE)**: Der vorhandene DHCP-Server im Netz vergibt weiter die Adressen. tftp-NG liefert nur Bootserver und Bootdatei. Das ist die sichere Wahl in jedem bestehenden Netz.
+- **Standard-DHCP**: tftp-NG vergibt selbst Adressen aus einem Pool. Nur in isolierten Netzen verwenden.
+
+Der **Schutz** schaltet Standard-DHCP für die Sitzung auf ProxyDHCP um, wenn beim Start ein fremder DHCP-Server antwortet. Lässt sich das nicht prüfen, startet DHCP gar nicht.
+
+Die Bootdatei hängt von der Architektur des Clients ab (Option 93): BIOS, UEFI x64 und UEFI ARM64 bekommen je eine eigene Datei. Meldet sich bereits iPXE (Option 77), bekommt es das Skript `boot.ipxe`. UEFI-HTTP-Boot-Clients erhalten eine HTTP-Adresse.
+
+Die Tabelle **Leases & PXE-Clients** zeigt, wer wann welche Bootdatei bekommen hat.
+
+## Syslog
+
+Der Syslog-Server empfängt Meldungen nach RFC 3164 und RFC 5424, standardmäßig auf UDP-Port 514. Filter nach Schweregrad, Quelle und Volltext grenzen die Liste ein. **Mitschnitt in Datei** schreibt alle Meldungen zusätzlich in eine Datei.
+
+## Diagnose und Sicherheit
+
+Der **Self-Check** prüft:
+
+- Portkonflikte mit anderen Programmen
+- fremde DHCP-Server im Netz, mit MAC und Hersteller
+- einen TFTP-Test über Loopback
+- die Windows-Firewall, mit dem passenden `netsh`-Befehl
+
+Die **Sicherheits-Leitplanken** fassen zusammen, was offen ist: Schreibzugriff, Uploads, Client-Filter. Der **Client-Filter** lässt nur Adressen oder Netze (CIDR) aus der Liste zu, zum Beispiel `192.168.10.0/24`.
+
+Der **Auto-Stopp** in der Kopfleiste beendet alle Dienste nach der gewählten Zeit. So bleibt kein Server versehentlich offen.
+
+## Kommandozeile
+
+```
+tftp-ng                         GUI
+tftp-ng --headless              Dienste ohne GUI, bis Strg+C oder Auto-Stopp
+tftp-ng --headless -p pxe-install -i 192.168.10.1 -r /srv/tftp --auto-shutdown 60
+tftp-ng --probe                 Self-Check; Exitcode 0 = OK, 1 = Warnungen, 2 = Fehler
+tftp-ng --list-profiles         Profile auflisten
+tftp-ng --list-interfaces       IPv4-Interfaces des Systems
+tftp-ng --lang de               Sprache: auto, de oder en
+tftp-ng --help                  alle Optionen
+```
+
+## Fehlerbehebung
+
+- **Port belegt**: Ein anderes Programm (etwa tftpd64 oder ein zweiter DHCP-Server) nutzt den Port. Der Self-Check nennt ihn.
+- **Clients bekommen keine Antwort**: Windows-Firewall prüfen; `--probe` zeigt den `netsh`-Befehl für die Freigabe.
+- **Linux, Ports unter 1024**: Ports 67, 69 und 514 brauchen root oder `sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng`. Syslog kann auch auf 1514 laufen.
+- **Mehrere Netzwerkkarten**: Für DHCP ein bestimmtes Interface wählen, sonst muss tftp-NG die Serveradresse raten.
+- **„Bad CPIO magic“ beim Windows-Boot**: Die VM bringt ein altes iPXE mit (QEMU, Proxmox unter BIOS). Echte PCs laden vorher das aktuelle iPXE von tftp-NG.
+- **Ubuntu bricht mit „No space left on device“ ab**: Der Client hat zu wenig RAM für die ganze ISO.
+
+## Links
+
+- Projekt und Releases: https://github.com/RayTrunk/tftp-ng
+- Ausführliche Anleitung: https://github.com/RayTrunk/tftp-ng/blob/main/README.de.md
+- wimboot: https://ipxe.org/wimboot
+- iPXE-Skripte: https://ipxe.org/scripting

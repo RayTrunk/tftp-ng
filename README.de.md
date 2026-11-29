@@ -64,6 +64,10 @@ Umschalten geht auch in der GUI (Tab „Einstellungen“) oder mit `--lang`.
 Hoher Kontrast und Windows 98 (nur Farben, ohne 3D-Kanten). Ein Test prüft, dass Text in jedem Design
 lesbar bleibt (WCAG-Kontrast).
 
+**Tab „Hilfe“ (F1):** die Bedienungsanleitung in der gewählten Sprache, nach Kapiteln gegliedert und
+durchsuchbar. Der Text steht in [`docs/help.de.md`](docs/help.de.md) und [`docs/help.en.md`](docs/help.en.md)
+und ist ins Programm eingebettet, er funktioniert also auch ohne Internet.
+
 Beim ersten Start entsteht `tftp-ng.toml` neben der Executable mit den Profilen
 `default`, `pxe-install`, `voip-provisioning` und `router-recovery`. Relative Pfade in der
 Konfiguration beziehen sich auf diesen Ordner; Exe, Konfiguration und Root-Verzeichnis können so gemeinsam

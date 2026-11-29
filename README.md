@@ -63,6 +63,10 @@ there are the themes of Quillpad: Light, Dark, Solarized light/dark, Nord, Monok
 and Windows 98 (colors only, without 3D edges). A test checks that every theme keeps text readable
 (WCAG contrast).
 
+**Help tab (F1):** the user guide in the selected language, split into chapters and searchable. The text
+lives in [`docs/help.en.md`](docs/help.en.md) and [`docs/help.de.md`](docs/help.de.md) and is embedded in the
+executable, so it works offline too.
+
 On first start `tftp-ng.toml` is created next to the executable with the profiles
 `default`, `pxe-install`, `voip-provisioning` and `router-recovery`. Relative paths in the
 configuration refer to that folder, so executable, configuration and root directory can live together
