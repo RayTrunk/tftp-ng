@@ -1,0 +1,37 @@
+{
+    "version": "0.7.1",
+    "description": "Portable successor to tftpd64: TFTP, HTTP, Syslog and DHCP/ProxyDHCP server for PXE boot.",
+    "homepage": "https://raytrunk.github.io/tftp-ng/",
+    "license": "MIT|Apache-2.0",
+    "notes": [
+        "The configuration is kept in %APPDATA%\\tftp-NG, so it survives updates.",
+        "Clients only reach tftp-NG if the Windows Firewall allows it. Run the self-check in the app for the matching netsh command."
+    ],
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/RayTrunk/tftp-ng/releases/download/v0.7.1/tftp-ng-windows-x64.zip",
+            "hash": "d899ab450829fca3b3f1cd62d09d17d25f1e4c070be5e884b5b4daaee2e38a5a",
+            "extract_dir": "tftp-ng-windows-x64"
+        }
+    },
+    "pre_install": "Set-Content -Path \"$dir\\tftp-ng.installed\" -Value 'Installed with Scoop. tftp-NG keeps its configuration in %APPDATA%\\tftp-NG.'",
+    "bin": "tftp-ng.exe",
+    "shortcuts": [
+        [
+            "tftp-ng.exe",
+            "tftp-NG"
+        ]
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/RayTrunk/tftp-ng/releases/download/v$version/tftp-ng-windows-x64.zip",
+                "extract_dir": "tftp-ng-windows-x64"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS.txt"
+        }
+    }
+}

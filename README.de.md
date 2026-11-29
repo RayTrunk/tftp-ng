@@ -49,6 +49,13 @@ Für Windows gibt es zwei Varianten:
   dann pro Benutzer in `%APPDATA%\tftp-NG\tftp-ng.toml`. „Nur für mich installieren“ geht ohne
   Administratorrechte, dann aber ohne Firewall-Freigabe.
 
+Mit [Scoop](https://scoop.sh) (portable Version, Updates über `scoop update`):
+
+```powershell
+scoop bucket add tftp-ng https://github.com/RayTrunk/tftp-ng
+scoop install tftp-ng/tftp-ng
+```
+
 ## Bauen mit Cargo
 
 ```bash
