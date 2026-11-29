@@ -212,8 +212,7 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
         ui.label(
             RichText::new(crate::tr!("Leases & PXE-Clients", "Leases & PXE clients"))
                 .strong()
-                .size(14.5)
-                .color(theme::p().accent),
+                .color(theme::p().strong),
         );
         ui.label(
             RichText::new(crate::trf!("{} Clients", "{} clients", list.len()))

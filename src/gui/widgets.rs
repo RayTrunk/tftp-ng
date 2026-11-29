@@ -154,19 +154,13 @@ pub fn text_field(ui: &mut Ui, v: &mut String, width: f32) -> bool {
 /// Gerahmter Abschnitt mit Überschrift.
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
-        .fill(theme::p().bg_bar)
         .stroke(egui::Stroke::new(1.0, theme::p().border))
-        .corner_radius(6)
+        .corner_radius(2)
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(title)
-                    .strong()
-                    .size(14.5)
-                    .color(theme::p().accent),
-            );
-            ui.add_space(2.0);
+            ui.label(RichText::new(title).strong().color(theme::p().strong));
+            ui.add_space(4.0);
             add(ui)
         })
         .inner

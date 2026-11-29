@@ -12,28 +12,13 @@ use crate::shutdown::format_remaining;
 
 pub fn show(app: &mut GuiApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
-        ui.label("Filter");
         for kind in ServiceKind::ALL {
-            let on = !app.log_hidden.contains(&kind);
-            let color = if on {
-                theme::service_color(kind)
-            } else {
-                theme::p().dim
-            };
-            // Eigene Füllung statt Auswahlfarbe: die Dienstfarben sind gegen die Fläche geprüft.
-            let (fill, stroke) = if on {
-                (theme::p().bg, egui::Stroke::new(1.5, color))
-            } else {
-                (theme::p().bg, egui::Stroke::new(1.0, theme::p().border))
-            };
-            let chip = egui::Button::new(RichText::new(kind.label()).monospace().color(color))
-                .fill(fill)
-                .stroke(stroke);
-            if ui.add(chip).clicked() {
+            let mut on = !app.log_hidden.contains(&kind);
+            if ui.checkbox(&mut on, theme::service_name(kind)).changed() {
                 if on {
-                    app.log_hidden.insert(kind);
-                } else {
                     app.log_hidden.remove(&kind);
+                } else {
+                    app.log_hidden.insert(kind);
                 }
             }
         }

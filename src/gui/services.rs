@@ -13,7 +13,13 @@ use crate::servers::human_bytes;
 use crate::state::Direction;
 
 pub fn show(app: &mut GuiApp, ui: &mut Ui) {
-    let settings_height = (ui.available_height() * 0.55).max(220.0);
+    // Die Transfertabelle bekommt nur den Platz, den sie braucht; leer reicht eine Zeile.
+    let reserve = if app.sup.state.transfers.snapshot().is_empty() {
+        60.0
+    } else {
+        220.0
+    };
+    let settings_height = (ui.available_height() - reserve).max(220.0);
     egui::ScrollArea::vertical()
         .id_salt("svc-settings")
         .max_height(settings_height)
@@ -354,12 +360,7 @@ fn template_section(app: &mut GuiApp, ui: &mut Ui) {
 fn transfers(app: &mut GuiApp, ui: &mut Ui) {
     let list = app.sup.state.transfers.snapshot();
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Transfers")
-                .strong()
-                .size(14.5)
-                .color(theme::p().accent),
-        );
+        ui.label(RichText::new("Transfers").strong().color(theme::p().strong));
         ui.label(
             RichText::new(crate::trf!(
                 "{} gesamt, {} aktiv",

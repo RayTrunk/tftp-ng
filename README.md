@@ -58,7 +58,7 @@ tftp-ng --lang de                         # language for this session: auto, de 
 You can also switch in the GUI ("Settings" tab) or with `--lang`.
 
 **Settings tab:** theme, zoom (75–200 %) and language, the path of the configuration file, and
-"About" with author, license and links to the license texts. Besides the original dark "tftp-NG" look
+"About" with author, license and links to the license texts. Besides the default "tftp-NG" theme (neutral graphite)
 there are the themes of Quillpad: Light, Dark, Solarized light/dark, Nord, Monokai, Sepia, High contrast
 and Windows 98 (colors only, without 3D edges). A test checks that every theme keeps text readable
 (WCAG contrast).

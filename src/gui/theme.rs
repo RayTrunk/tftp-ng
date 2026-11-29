@@ -97,28 +97,29 @@ const fn quill(dark: bool, ui: [u32; 10], status: [u32; 5]) -> Palette {
     }
 }
 
+/// Standarddesign: neutrales Graphit mit einer gedämpften Akzentfarbe.
 const TFTP_NG: Palette = Palette {
     dark: true,
-    bg_deep: rgb(0x020617),
-    bg_bar: rgb(0x0b1120),
-    bg: rgb(0x0f172a),
-    stripe: rgb(0x151f36),
-    surface: rgb(0x1e293b),
-    surface_hover: rgb(0x273449),
-    border: rgb(0x334155),
-    text: rgb(0xf1f5f9),
-    strong: rgb(0xf8fafc),
-    muted: rgb(0x94a3b8),
-    dim: rgb(0x475569),
-    accent: rgb(0x38bdf8),
-    selection: rgb(0x0284c7),
-    green: rgb(0x34d399),
-    green_fill: rgb(0x059669),
-    red: rgb(0xf87171),
-    red_fill: rgb(0xb91c1c),
-    yellow: rgb(0xfbbf24),
-    violet: rgb(0xa78bfa),
-    orange: rgb(0xfb923c),
+    bg_deep: rgb(0x18191b),
+    bg_bar: rgb(0x2b2d30),
+    bg: rgb(0x1f2023),
+    stripe: rgb(0x25262a),
+    surface: rgb(0x393b40),
+    surface_hover: rgb(0x43454a),
+    border: rgb(0x3e4045),
+    text: rgb(0xd6d7da),
+    strong: rgb(0xf0f1f2),
+    muted: rgb(0x9a9ea6),
+    dim: rgb(0x6c7078),
+    accent: rgb(0x6b9bdc),
+    selection: rgb(0x2e5c9a),
+    green: rgb(0x75b37e),
+    green_fill: rgb(0x3b7444),
+    red: rgb(0xdf6b6b),
+    red_fill: rgb(0x9e3838),
+    yellow: rgb(0xd4a84a),
+    violet: rgb(0xa98fcf),
+    orange: rgb(0xd28c5a),
 };
 
 /// Reihenfolge wie [`ThemeId::ALL`].
@@ -305,6 +306,20 @@ pub fn apply(ctx: &egui::Context, id: ThemeId, zoom: f32) {
         s.spacing.item_spacing = Vec2::new(8.0, 6.0);
         s.spacing.button_padding = Vec2::new(8.0, 4.0);
         s.spacing.interact_size.y = 24.0;
+        // Feste Rollbalken statt eingeblendeter: man sieht, dass ein Bereich weitergeht.
+        s.spacing.scroll = egui::style::ScrollStyle::solid();
+        let r = egui::CornerRadius::same(2);
+        for w in [
+            &mut s.visuals.widgets.noninteractive,
+            &mut s.visuals.widgets.inactive,
+            &mut s.visuals.widgets.hovered,
+            &mut s.visuals.widgets.active,
+            &mut s.visuals.widgets.open,
+        ] {
+            w.corner_radius = r;
+        }
+        s.visuals.menu_corner_radius = egui::CornerRadius::same(3);
+        s.visuals.window_corner_radius = egui::CornerRadius::same(3);
     });
     ctx.set_zoom_factor(zoom);
 }
@@ -317,6 +332,18 @@ pub fn level_color(level: tracing::Level) -> Color32 {
         tracing::Level::INFO => c.text,
         tracing::Level::DEBUG => c.muted,
         tracing::Level::TRACE => c.dim,
+    }
+}
+
+/// Dienstname für Kopfzeile und Filter, in normaler Schreibweise.
+pub fn service_name(kind: ServiceKind) -> &'static str {
+    match kind {
+        ServiceKind::Core => crate::tr!("Programm", "App"),
+        ServiceKind::Tftp => "TFTP",
+        ServiceKind::Http => "HTTP",
+        ServiceKind::Syslog => "Syslog",
+        ServiceKind::Dhcp => "DHCP",
+        ServiceKind::Diag => crate::tr!("Diagnose", "Diagnostics"),
     }
 }
 

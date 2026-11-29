@@ -59,8 +59,8 @@ tftp-ng --lang en                         # Sprache für diese Sitzung: auto, de
 Umschalten geht auch in der GUI (Tab „Einstellungen“) oder mit `--lang`.
 
 **Tab „Einstellungen“:** Design, Zoom (75–200 %) und Sprache, der Pfad der Konfigurationsdatei sowie
-„Über“ mit Autor, Lizenz und Links zu den Lizenztexten. Neben dem ursprünglichen dunklen Design
-„tftp-NG“ gibt es die Designs aus Quillpad: Hell, Dunkel, Solarized hell/dunkel, Nord, Monokai, Sepia,
+„Über“ mit Autor, Lizenz und Links zu den Lizenztexten. Neben dem Standarddesign „tftp-NG“ (neutrales
+Graphit) gibt es die Designs aus Quillpad: Hell, Dunkel, Solarized hell/dunkel, Nord, Monokai, Sepia,
 Hoher Kontrast und Windows 98 (nur Farben, ohne 3D-Kanten). Ein Test prüft, dass Text in jedem Design
 lesbar bleibt (WCAG-Kontrast).
 

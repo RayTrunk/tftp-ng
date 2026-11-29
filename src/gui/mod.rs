@@ -30,7 +30,7 @@ use crate::servers::syslog::SyslogMessage;
 use crate::shutdown::format_remaining;
 use crate::state::ServiceStatus;
 use crate::supervisor::{RunConfig, Supervisor};
-use widgets::{hint, mono};
+use widgets::hint;
 
 const MAX_LOG_ROWS: usize = 20_000;
 const SHUTDOWN_CHOICES: [u32; 6] = [0, 15, 30, 60, 120, 240];
@@ -401,39 +401,15 @@ impl GuiApp {
         // Zeile 1: Logo, Dienst-Status, Start/Stopp
         ui.horizontal(|ui| {
             if let Some(tex) = &self.emblem {
-                ui.add(egui::Image::new((tex.id(), vec2(40.0, 40.0))));
+                ui.add(egui::Image::new((tex.id(), vec2(24.0, 24.0))));
             }
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.label(
-                        RichText::new("tftp")
-                            .monospace()
-                            .strong()
-                            .size(24.0)
-                            .color(theme::p().strong),
-                    );
-                    ui.label(
-                        RichText::new("-")
-                            .monospace()
-                            .strong()
-                            .size(24.0)
-                            .color(theme::p().dim),
-                    );
-                    ui.label(
-                        RichText::new("NG")
-                            .monospace()
-                            .strong()
-                            .size(24.0)
-                            .color(theme::p().green),
-                    );
-                });
-                ui.label(
-                    RichText::new("TFTP • PXE • HTTP • SYSLOG")
-                        .small()
-                        .color(theme::p().muted),
-                );
-            });
+            ui.label(
+                RichText::new(crate::DISPLAY_NAME)
+                    .size(17.0)
+                    .strong()
+                    .color(theme::p().strong),
+            );
+            ui.label(RichText::new(crate::VERSION).color(theme::p().dim));
             ui.add_space(16.0);
             self.service_chips(ui);
 
@@ -450,14 +426,9 @@ impl GuiApp {
                         theme::p().green_fill,
                     )
                 };
-                let btn = Button::new(
-                    RichText::new(label)
-                        .strong()
-                        .size(15.0)
-                        .color(theme::on(fill)),
-                )
-                .fill(fill)
-                .min_size(vec2(170.0, 34.0));
+                let btn = Button::new(RichText::new(label).color(theme::on(fill)))
+                    .fill(fill)
+                    .min_size(vec2(130.0, 28.0));
                 if ui.add(btn).clicked() {
                     if running { self.stop() } else { self.start() }
                 }
@@ -473,13 +444,12 @@ impl GuiApp {
                             "Auto-stop in {}",
                             format_remaining(rem)
                         ))
-                        .monospace()
                         .color(color),
                     );
                 }
             });
         });
-        ui.add_space(4.0);
+        ui.add_space(6.0);
 
         // Zeile 2: Profil und Interface
         ui.horizontal(|ui| {
@@ -487,10 +457,10 @@ impl GuiApp {
             let before = self.selected.clone();
             egui::ComboBox::from_id_salt("profile")
                 .width(170.0)
-                .selected_text(mono(&self.selected))
+                .selected_text(self.selected.as_str())
                 .show_ui(ui, |ui| {
                     for (name, p) in &self.config.profiles {
-                        ui.selectable_value(&mut self.selected, name.clone(), mono(name))
+                        ui.selectable_value(&mut self.selected, name.clone(), name.as_str())
                             .on_hover_text(&p.description);
                     }
                 });
@@ -514,12 +484,12 @@ impl GuiApp {
             ui.label("Interface");
             let current = self.profile().interface;
             let text = if current.is_unspecified() {
-                crate::tr!("0.0.0.0 – alle Interfaces", "0.0.0.0 – all interfaces").to_string()
+                crate::tr!("Alle (0.0.0.0)", "All (0.0.0.0)").to_string()
             } else {
                 self.interfaces
                     .iter()
                     .find(|i| i.addr == current)
-                    .map(|i| format!("{} – {}", i.addr, i.name))
+                    .map(|i| format!("{} ({})", i.addr, i.name))
                     .unwrap_or_else(|| {
                         crate::trf!("{current} (nicht vorhanden!)", "{current} (not present!)")
                     })
@@ -527,18 +497,19 @@ impl GuiApp {
             let mut chosen = current;
             egui::ComboBox::from_id_salt("iface")
                 .width(300.0)
-                .selected_text(mono(text))
+                .selected_text(text)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut chosen,
                         std::net::Ipv4Addr::UNSPECIFIED,
-                        mono(crate::tr!(
-                            "0.0.0.0 – alle Interfaces",
-                            "0.0.0.0 – all interfaces"
-                        )),
+                        crate::tr!("Alle (0.0.0.0)", "All (0.0.0.0)"),
                     );
                     for i in &self.interfaces {
-                        ui.selectable_value(&mut chosen, i.addr, mono(i.to_string()));
+                        ui.selectable_value(
+                            &mut chosen,
+                            i.addr,
+                            format!("{} ({})", i.addr, i.name),
+                        );
                     }
                 });
             if chosen != current {
@@ -740,9 +711,9 @@ impl GuiApp {
                 theme::p().dim
             };
             widgets::dot(ui, color, filled).on_hover_text(&tip);
-            ui.label(RichText::new(kind.label()).monospace().color(text_color))
+            ui.label(RichText::new(theme::service_name(kind)).color(text_color))
                 .on_hover_text(&tip);
-            ui.add_space(6.0);
+            ui.add_space(10.0);
         }
     }
 
@@ -835,26 +806,34 @@ impl eframe::App for GuiApp {
                     .inner_margin(egui::Margin::symmetric(12, 8)),
             )
             .show(ui, |ui| {
+                // Tabs als Reiter: Text, der aktive mit Linie darunter.
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
                     for tab in Tab::ALL {
                         let selected = self.tab == tab;
-                        let text = RichText::new(tab.label()).size(14.0).color(if selected {
+                        let text = RichText::new(tab.label()).color(if selected {
                             theme::p().strong
                         } else {
                             theme::p().muted
                         });
-                        let btn = Button::new(text)
-                            .fill(if selected {
-                                theme::p().surface
-                            } else {
-                                theme::p().bg
-                            })
-                            .min_size(vec2(0.0, 28.0));
-                        if ui.add(btn).clicked() {
+                        let resp = ui.add(Button::new(text).frame(false).min_size(vec2(0.0, 28.0)));
+                        if selected {
+                            let r = resp.rect;
+                            ui.painter().line_segment(
+                                [
+                                    r.left_bottom() + vec2(2.0, 3.0),
+                                    r.right_bottom() + vec2(-2.0, 3.0),
+                                ],
+                                egui::Stroke::new(2.0, theme::p().accent),
+                            );
+                        }
+                        if resp.clicked() {
                             self.tab = tab;
                         }
+                        ui.add_space(10.0);
                     }
                 });
+                ui.add_space(2.0);
                 ui.separator();
                 match self.tab {
                     Tab::Dashboard => dashboard::show(self, ui),
