@@ -6,6 +6,9 @@
 
 A portable successor to `tftpd64`: a single executable for Windows and Linux,
 with a GUI for ad-hoc jobs and a headless mode for automation.
+Project page: **https://raytrunk.github.io/tftp-ng/**
+
+![tftp-NG: live log with TFTP, HTTP, DHCP and Syslog traffic](docs/screenshots/en-dashboard.png)
 
 The executable contains TFTP, HTTP, Syslog and DHCP/ProxyDHCP servers, plus templates,
 ISO mounting, diagnostics and safeguards:
@@ -20,6 +23,15 @@ ISO mounting, diagnostics and safeguards:
 | **DHCP / ProxyDHCP** | Pool, option 66/67, architecture detection (option 93), iPXE chainload switch (option 77), UEFI HTTP boot (option 60 `HTTPClient`), PXE port 4011 |
 | **Diagnostics** | Rogue DHCP scan showing MAC and vendor of the foreign server, port conflicts, TFTP loopback test, firewall hints |
 | **Safeguards** | Auto-shutdown timer, IP/CIDR whitelist, existing uploads are never overwritten, full DHCP runs as ProxyDHCP for the session when a foreign DHCP server answers; if that cannot be checked, DHCP does not start at all (`rogue_guard`) |
+
+## Screenshots
+
+| | |
+|---|---|
+| ![TFTP & HTTP tab with ISO mount, template rules and transfers](docs/screenshots/en-services.png) | ![DHCP / PXE tab with boot files per architecture and PXE clients](docs/screenshots/en-dhcp.png) |
+| TFTP & HTTP: ISO mount, templates, transfers | DHCP / PXE: boot file per architecture, PXE clients |
+| ![Syslog tab with messages from switches, phones and a UPS](docs/screenshots/en-syslog.png) | ![Built-in help, chapter "Boot menu for ISOs"](docs/screenshots/en-help.png) |
+| Syslog with severity filter | Built-in help (F1) |
 
 ## Download
 

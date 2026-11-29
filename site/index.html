@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tftp-NG – TFTP, HTTP, Syslog and PXE server for Windows and Linux</title>
+<meta name="description" content="tftp-NG is a free, portable successor to tftpd64: TFTP, HTTP, Syslog and DHCP/ProxyDHCP in one executable for Windows and Linux, with a GUI and a headless mode.">
+<meta property="og:title" content="tftp-NG – TFTP, HTTP, Syslog and PXE server for Windows and Linux">
+<meta property="og:description" content="Free and open source. One executable with TFTP, HTTP, Syslog and DHCP/ProxyDHCP, ISO mounting, templates and an automatic iPXE boot menu.">
+<meta property="og:image" content="https://raytrunk.github.io/tftp-ng/screenshots/en-dashboard.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #18191b; --panel: #1f2023; --raised: #2b2d30; --line: #3e4045;
+    --text: #f0f1f2; --dim: #a9adb5; --accent: #6b9bdc; --accent-strong: #2e5c9a;
+    --green: #34d399; --on-accent: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 17px/1.6 system-ui, "Segoe UI", sans-serif;
+  }
+  a { color: var(--accent); }
+  code, pre, kbd { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.9em; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  header { border-bottom: 1px solid var(--line); }
+  nav { display: flex; align-items: center; gap: 24px; height: 64px; }
+  nav .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 20px; }
+  nav .brand img { width: 32px; height: 32px; }
+  nav .links { margin-left: auto; display: flex; gap: 20px; }
+  nav .links a { color: var(--dim); text-decoration: none; }
+  nav .links a:hover { color: var(--text); }
+  .hero { padding: 72px 0 40px; text-align: center; }
+  .hero img.logo { width: 112px; height: 112px; }
+  .hero h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.1; margin: 16px 0 12px; }
+  .hero h1 em { font-style: normal; color: var(--green); }
+  .hero p { color: var(--dim); font-size: 20px; max-width: 720px; margin: 0 auto; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 32px; }
+  .button { display: inline-block; padding: 12px 22px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .button.primary { background: var(--accent-strong); color: var(--on-accent); }
+  .button.secondary { border: 1px solid var(--line); color: var(--text); background: var(--panel); }
+  .button:hover { filter: brightness(1.12); }
+  .meta { color: var(--dim); font-size: 15px; margin-top: 14px; }
+  .shot { margin: 40px auto 0; max-width: 1000px; }
+  .shot img, .gallery img, .wide img { width: 100%; height: auto; display: block; border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+  section { padding: 64px 0 0; }
+  h2 { font-size: 30px; margin: 0 0 24px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; color: var(--accent); }
+  .card p { margin: 0; color: var(--dim); }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 20px; }
+  .gallery figure, .wide { margin: 0; }
+  .gallery figcaption, .wide figcaption { color: var(--dim); font-size: 15px; margin-top: 8px; }
+  .intro { color: var(--dim); max-width: 820px; margin: -8px 0 20px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; overflow-x: auto; margin: 0; line-height: 1.7; }
+  pre .c { color: var(--dim); }
+  .download .card h3 { color: var(--green); }
+  .download code { color: var(--text); }
+  footer { margin-top: 80px; border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--dim); font-size: 15px; }
+  @media (max-width: 640px) { nav .links { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <nav class="wrap">
+    <a class="brand" href="#"><img src="icon.svg" alt="">tftp-NG</a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#pxe">Network boot</a>
+      <a href="#screenshots">Screenshots</a>
+      <a href="#cli">Command line</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/RayTrunk/tftp-ng">GitHub</a>
+    </div>
+  </nav>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <img class="logo" src="icon.svg" alt="tftp-NG logo">
+    <h1>Every service a network job needs, <em>in one file</em></h1>
+    <p>tftp-NG is a portable successor to tftpd64: TFTP, HTTP, Syslog and DHCP/ProxyDHCP in a single
+      executable for Windows and Linux. Use the GUI for quick jobs on site, or run it headless in scripts.
+      Free and open source, written in Rust.</p>
+    <div class="buttons">
+      <a class="button primary" href="https://github.com/RayTrunk/tftp-ng/releases/latest">Download for Windows</a>
+      <a class="button secondary" href="https://github.com/RayTrunk/tftp-ng/releases/latest">Download for Linux</a>
+      <a class="button secondary" href="https://github.com/RayTrunk/tftp-ng">Source on GitHub</a>
+    </div>
+    <div class="meta">English · Deutsch &nbsp;·&nbsp; MIT or Apache-2.0 &nbsp;·&nbsp; no installation needed</div>
+    <div class="shot"><img src="screenshots/en-dashboard.png" alt="tftp-NG live log with DHCP offers, TFTP transfers, a rendered template, HTTP requests and Syslog messages" width="1518" height="1022"></div>
+  </div>
+
+  <section id="features">
+    <h2>Features</h2>
+    <div class="grid">
+      <div class="card"><h3>TFTP</h3><p>RFC 1350 with <code>blksize</code>, <code>tsize</code>, <code>timeout</code> and RFC 7440 <code>windowsize</code> for fast boot images. Read-only by default, uploads only into a separate folder, protection against path traversal.</p></div>
+      <div class="card"><h3>HTTP</h3><p>Serves the same files with <code>Range</code> requests and directory listings, for iPXE and UEFI HTTP boot. Uploads by PUT or POST can be switched on.</p></div>
+      <div class="card"><h3>DHCP and ProxyDHCP</h3><p>ProxyDHCP leaves address assignment to the existing DHCP server and only hands out boot server and boot file. Standard DHCP with its own pool is there for isolated networks.</p></div>
+      <div class="card"><h3>ISO images without extracting</h3><p>Mount <code>.iso</code> files (ISO9660, Joliet, Rock Ridge, UDF) and serve their contents under <code>/iso/&lt;name&gt;/</code> via TFTP and HTTP.</p></div>
+      <div class="card"><h3>Syslog</h3><p>Receives RFC 3164 and RFC 5424 messages, filters by severity, source and full text, exports the list and records to a file if you want.</p></div>
+      <div class="card"><h3>Templates</h3><p>Missing device files such as <code>SEP&lt;MAC&gt;.cnf.xml</code> or <code>&lt;MAC&gt;.cfg</code> are rendered from templates on request, with client IP, MAC, server IP and date filled in.</p></div>
+      <div class="card"><h3>Self-check</h3><p>Finds foreign DHCP servers with MAC and vendor, port conflicts and firewall rules, and runs a TFTP test over loopback before you start in an unfamiliar network.</p></div>
+      <div class="card"><h3>Safeguards</h3><p>An auto-stop timer, a client filter by IP or CIDR network, and uploads that never overwrite existing files. Standard DHCP switches to ProxyDHCP when another DHCP server answers.</p></div>
+      <div class="card"><h3>Profiles</h3><p>Five built-in profiles: plain TFTP, PXE install, VoIP provisioning, router recovery and Syslog collector. Everything lives in one <code>tftp-ng.toml</code> next to the program, so it fits on a USB stick.</p></div>
+    </div>
+  </section>
+
+  <section id="pxe">
+    <h2>Network boot with an automatic menu</h2>
+    <p class="intro">tftp-NG picks the boot file by client architecture: Legacy BIOS, UEFI x64 and UEFI ARM64 each get their own,
+      and a client that is already running iPXE gets the <code>boot.ipxe</code> script. If you have not written a
+      <code>boot.ipxe</code> of your own, tftp-NG generates an iPXE menu from the mounted ISOs. It detects Debian Live,
+      Kali and Clonezilla, Ubuntu, Mint and Zorin, Arch Linux and SystemRescue, Fedora, RHEL, Alma and Rocky, and
+      Windows or WinPE through <a href="https://ipxe.org/wimboot">wimboot</a>. One click downloads the iPXE boot files and
+      wimboot from boot.ipxe.org and GitHub; files already in the root are never replaced.</p>
+    <div class="gallery">
+      <figure><img src="screenshots/en-dhcp.png" alt="DHCP / PXE tab: ProxyDHCP, boot files per architecture and four PXE clients" width="1518" height="1022" loading="lazy"><figcaption>DHCP / PXE: one boot file per architecture, the clients that asked</figcaption></figure>
+      <figure><img src="screenshots/en-help.png" alt="Built-in help showing which ISOs the boot menu detects" width="1518" height="1022" loading="lazy"><figcaption>The built-in help lists which systems the boot menu detects</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <h2>Screenshots</h2>
+    <div class="gallery">
+      <figure><img src="screenshots/en-services.png" alt="TFTP &amp; HTTP tab with a mounted Clonezilla ISO, template rules and the transfer list" width="1518" height="1022" loading="lazy"><figcaption>TFTP &amp; HTTP: mounted ISO, template rules and transfers</figcaption></figure>
+      <figure><img src="screenshots/en-syslog.png" alt="Syslog tab with messages from switches, an access point, a firewall and a UPS" width="1518" height="1022" loading="lazy"><figcaption>Syslog with severity, source and full-text filters</figcaption></figure>
+      <figure><img src="screenshots/en-diag.png" alt="Diagnostics &amp; Security tab with client filter and safeguards" width="1518" height="1022" loading="lazy"><figcaption>Diagnostics &amp; Security: self-check, client filter, safeguards</figcaption></figure>
+      <figure><img src="screenshots/de-dashboard.png" alt="The same live log with the German interface" width="1518" height="1022" loading="lazy"><figcaption>The interface in German; it follows the system language</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="cli">
+    <h2>Command line</h2>
+    <p class="intro">The same executable runs without a window, for servers, scripts and containers.</p>
+<pre><code>tftp-ng                         <span class="c"># GUI</span>
+tftp-ng --headless              <span class="c"># services without GUI, until Ctrl+C or auto-stop</span>
+tftp-ng --headless -p pxe-install -i 192.168.10.1 -r /srv/tftp --auto-shutdown 60
+tftp-ng --probe                 <span class="c"># self-check; exit code 0 = OK, 1 = warnings, 2 = errors</span>
+tftp-ng --list-profiles         <span class="c"># list profiles</span>
+tftp-ng --list-interfaces       <span class="c"># the system's IPv4 interfaces</span>
+tftp-ng --download-ipxe         <span class="c"># missing iPXE boot files and wimboot into the root</span>
+tftp-ng --lang en               <span class="c"># language: auto, de or en</span></code></pre>
+  </section>
+
+  <section id="download" class="download">
+    <h2>Download</h2>
+    <div class="grid">
+      <div class="card"><h3>Windows x64</h3>
+        <p>Unpack <code>tftp-ng-windows-x64.zip</code> and start <code>tftp-ng.exe</code>. Nothing to install.</p></div>
+      <div class="card"><h3>Linux x64 with GUI</h3>
+        <p><code>tftp-ng-linux-x64.tar.gz</code>. The GUI uses the system's X11 or Wayland and OpenGL libraries.</p></div>
+      <div class="card"><h3>Linux x64 headless</h3>
+        <p><code>tftp-ng-linux-x64-headless-musl.tar.gz</code>: fully static, without GUI, for servers and containers.</p></div>
+      <div class="card"><h3>Build it yourself</h3>
+        <p>Install Rust from <a href="https://rustup.rs">rustup.rs</a>, then run <code>cargo build --release</code> in the source folder.</p></div>
+    </div>
+    <div class="buttons" style="justify-content: flex-start">
+      <a class="button primary" href="https://github.com/RayTrunk/tftp-ng/releases/latest">Latest release</a>
+      <a class="button secondary" href="https://github.com/RayTrunk/tftp-ng/releases">All releases</a>
+    </div>
+    <p style="color: var(--dim)">The Windows executable is not signed, so SmartScreen asks for confirmation on the first start
+      (“More info” → “Run anyway”). On Linux, ports 67, 69 and 514 need root or
+      <code>sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng</code>. Checksums are attached to every release.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">© 2026 R. Trunk · tftp-NG is free software under the
+    <a href="https://github.com/RayTrunk/tftp-ng/blob/main/LICENSE-MIT">MIT</a> or
+    <a href="https://github.com/RayTrunk/tftp-ng/blob/main/LICENSE-APACHE">Apache 2.0</a> license ·
+    <a href="https://github.com/RayTrunk/tftp-ng/blob/main/README.md">README</a> ·
+    <a href="https://github.com/RayTrunk/tftp-ng/blob/main/README.de.md">Deutsch</a></div>
+</footer>
+</body>
+</html>

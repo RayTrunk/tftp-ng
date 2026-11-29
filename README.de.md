@@ -6,6 +6,9 @@
 
 Portabler Nachfolger für `tftpd64`: eine einzelne Executable für Windows und Linux,
 mit GUI für Ad-hoc-Einsätze und Headless-Modus für Automatisierung.
+Projektseite (englisch): **https://raytrunk.github.io/tftp-ng/**
+
+![tftp-NG: Live-Log mit TFTP-, HTTP-, DHCP- und Syslog-Verkehr](docs/screenshots/de-dashboard.png)
 
 Die Executable enthält TFTP-, HTTP-, Syslog- und DHCP/ProxyDHCP-Server; dazu kommen Templates,
 ISO-Mount, Diagnose und Leitplanken:
@@ -20,6 +23,15 @@ ISO-Mount, Diagnose und Leitplanken:
 | **DHCP / ProxyDHCP** | Pool, Option 66/67, Architektur-Erkennung (Option 93), iPXE-Chainload-Weiche (Option 77), UEFI-HTTP-Boot (Option 60 `HTTPClient`), PXE-Port 4011 |
 | **Diagnose** | Rogue-DHCP-Scan mit MAC und Hersteller des fremden Servers, Port-Konflikte, TFTP-Loopback-Test, Firewall-Hinweise |
 | **Leitplanken** | Auto-Shutdown-Timer, IP-/CIDR-Whitelist, kein Überschreiben vorhandener Uploads, Full-DHCP läuft bei fremdem DHCP-Server für die Sitzung als ProxyDHCP; lässt sich das nicht prüfen, startet DHCP gar nicht (`rogue_guard`) |
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Tab TFTP & HTTP mit ISO-Mount, Template-Regeln und Transfers](docs/screenshots/de-services.png) | ![Tab DHCP / PXE mit Bootdateien je Architektur und PXE-Clients](docs/screenshots/de-dhcp.png) |
+| TFTP & HTTP: ISO-Mount, Templates, Transfers | DHCP / PXE: Bootdatei je Architektur, PXE-Clients |
+| ![Tab Syslog mit Meldungen von Switches, Telefonen und einer USV](docs/screenshots/de-syslog.png) | ![Eingebaute Hilfe, Kapitel „Bootmenü für ISOs“](docs/screenshots/de-help.png) |
+| Syslog mit Filter nach Schweregrad | Eingebaute Hilfe (F1) |
 
 ## Download
 
