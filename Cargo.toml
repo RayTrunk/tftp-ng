@@ -6,6 +6,7 @@ authors = ["R. Trunk"]
 description = "tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server mit GUI und Headless-Modus"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/RayTrunk/tftp-ng"
+homepage = "https://raytrunk.github.io/tftp-ng/"
 keywords = ["tftp", "pxe", "dhcp", "syslog", "netboot"]
 categories = ["network-programming", "command-line-utilities"]
 

@@ -31,3 +31,13 @@ pub const COPYRIGHT: &str = concat!("© 2026 ", env!("CARGO_PKG_AUTHORS"));
 /// SPDX-Lizenzausdruck: wahlweise MIT oder Apache-2.0.
 pub const LICENSE: &str = env!("CARGO_PKG_LICENSE");
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+/// Projektseite; die deutsche Fassung liegt unter `de/`.
+pub const HOMEPAGE: &str = env!("CARGO_PKG_HOMEPAGE");
+
+/// Projektseite in der aktuellen Sprache.
+pub fn homepage() -> &'static str {
+    match i18n::current() {
+        i18n::Lang::De => concat!(env!("CARGO_PKG_HOMEPAGE"), "de/"),
+        i18n::Lang::En => HOMEPAGE,
+    }
+}

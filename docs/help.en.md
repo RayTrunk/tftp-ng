@@ -149,7 +149,8 @@ tftp-ng --help                  all options
 
 ## Links
 
-- Project and releases: https://github.com/RayTrunk/tftp-ng
+- Project page: https://raytrunk.github.io/tftp-ng/
+- Source code and releases: https://github.com/RayTrunk/tftp-ng
 - Full guide: https://github.com/RayTrunk/tftp-ng/blob/main/README.md
 - wimboot: https://ipxe.org/wimboot
 - iPXE scripting: https://ipxe.org/scripting

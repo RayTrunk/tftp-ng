@@ -164,6 +164,10 @@ fn about(app: &GuiApp, ui: &mut Ui) {
                     "MIT or Apache-2.0, at your option"
                 ));
                 ui.end_row();
+                ui.label(muted(tr!("Projektseite", "Project page")));
+                let page = crate::homepage();
+                ui.hyperlink_to(page.trim_start_matches("https://"), page);
+                ui.end_row();
                 ui.label(muted(tr!("Quellcode", "Source code")));
                 ui.hyperlink_to(
                     crate::REPOSITORY.trim_start_matches("https://"),
