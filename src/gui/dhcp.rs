@@ -18,6 +18,8 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             ui.columns(2, |cols| {
                 network_section(app, &mut cols[0]);
                 boot_section(app, &mut cols[1]);
+                cols[1].add_space(8.0);
+                ipxe_section(app, &mut cols[1]);
             });
         });
     ui.add_space(6.0);
@@ -124,6 +126,70 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.end_row();
             });
     });
+}
+
+/// iPXE und wimboot von den offiziellen Quellen ins Root laden.
+fn ipxe_section(app: &mut GuiApp, ui: &mut Ui) {
+    let plan = crate::fetch::plan(&app.profile().dhcp.boot);
+    let root = app.profile().resolved_root(&app.base_dir());
+    section(
+        ui,
+        crate::tr!("iPXE und wimboot", "iPXE and wimboot"),
+        |ui| {
+            let missing: Vec<&str> = plan
+                .iter()
+                .filter(|d| !root.join(&d.name).is_file())
+                .map(|d| d.name.as_str())
+                .collect();
+            let sources = plan
+                .iter()
+                .map(|d| format!("{}  ←  {}", d.name, d.url))
+                .collect::<Vec<_>>()
+                .join(
+                    "
+",
+                );
+            ui.horizontal(|ui| {
+                let busy = app.download_rx.is_some();
+                let label = if missing.is_empty() {
+                    crate::tr!("Neu herunterladen", "Download again")
+                } else {
+                    crate::tr!("Herunterladen", "Download")
+                };
+                let resp = ui
+                    .add_enabled(!busy && !plan.is_empty(), egui::Button::new(label))
+                    .on_hover_text(sources);
+                if resp.clicked() {
+                    app.start_ipxe_download(root.clone(), plan.clone());
+                }
+                if busy {
+                    ui.spinner();
+                }
+            });
+            if missing.is_empty() {
+                hint(
+                    ui,
+                    crate::tr!("Alle Dateien liegen im Root.", "All files are in the root."),
+                );
+            } else {
+                hint(
+                    ui,
+                    crate::trf!(
+                        "Fehlt im Root: {}",
+                        "Missing in the root: {}",
+                        missing.join(", ")
+                    ),
+                );
+            }
+            hint(
+                ui,
+                crate::tr!(
+                    "Quelle: boot.ipxe.org und github.com/ipxe/wimboot (GPL-2.0).",
+                    "Source: boot.ipxe.org and github.com/ipxe/wimboot (GPL-2.0)."
+                ),
+            );
+        },
+    );
 }
 
 fn boot_section(app: &mut GuiApp, ui: &mut Ui) {

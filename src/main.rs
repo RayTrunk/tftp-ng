@@ -69,7 +69,7 @@ fn run() -> Result<ExitCode> {
             } else {
                 " "
             };
-            println!("{marker} {name:<20} {}", p.description);
+            println!("{marker} {name:<20} {}", p.display_description());
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -78,6 +78,37 @@ fn run() -> Result<ExitCode> {
     let (profile_name, mut profile) = (profile_name.to_string(), profile.clone());
     let disk_profile = profile.clone();
     cli.apply_overrides(&mut profile)?;
+
+    if cli.download_ipxe {
+        let root = profile.resolved_root(loaded.base_dir());
+        let plan = tftp_ng::fetch::plan(&profile.dhcp.boot);
+        println!(
+            "{}",
+            tftp_ng::trf!(
+                "Lade {} Dateien nach {} …",
+                "Downloading {} files to {} …",
+                plan.len(),
+                root.display()
+            )
+        );
+        let mut failed = false;
+        for (name, res) in tftp_ng::fetch::download_all(&root, &plan) {
+            match res {
+                Ok((_, size)) => {
+                    println!("  OK      {name} ({})", tftp_ng::servers::human_bytes(size))
+                }
+                Err(e) => {
+                    failed = true;
+                    println!("  {} {name}: {e:#}", tftp_ng::tr!("FEHLER", "ERROR"));
+                }
+            }
+        }
+        return Ok(if failed {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
 
     let gui = cfg!(feature = "gui") && !cli.headless && !cli.probe;
     #[cfg(all(windows, feature = "gui"))]

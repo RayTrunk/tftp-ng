@@ -242,14 +242,58 @@ pub struct SecurityConfig {
 // Defaults
 // ---------------------------------------------------------------------------
 
+/// Beschreibungen der mitgelieferten Profile, Deutsch und Englisch. In der Datei steht die
+/// Fassung der Sprache beim ersten Start; angezeigt wird immer die aktuelle Sprache.
+const BUILTIN_DESCRIPTIONS: [(&str, &str); 5] = [
+    (
+        "Standardprofil: TFTP read-only auf allen Interfaces",
+        "Default profile: read-only TFTP on all interfaces",
+    ),
+    (
+        "PXE/UEFI-Netzwerkinstallation via ProxyDHCP + TFTP + HTTP",
+        "PXE/UEFI network installation via ProxyDHCP + TFTP + HTTP",
+    ),
+    (
+        "Telefon-Provisionierung mit gerätespezifischen Templates",
+        "Phone provisioning with device-specific templates",
+    ),
+    (
+        "Firmware-Recovery/Backup: TFTP mit Upload-Jail und Syslog",
+        "Firmware recovery/backup: TFTP with upload jail and Syslog",
+    ),
+    (
+        "Syslog-Sammler: empfängt Meldungen auf UDP 514 und schreibt sie nach syslog.log",
+        "Syslog collector: receives messages on UDP 514 and writes them to syslog.log",
+    ),
+];
+
+fn builtin_description(i: usize) -> &'static str {
+    let (de, en) = BUILTIN_DESCRIPTIONS[i];
+    match crate::i18n::current() {
+        crate::i18n::Lang::De => de,
+        crate::i18n::Lang::En => en,
+    }
+}
+
+impl Profile {
+    /// Beschreibung für die Anzeige: Unveränderte Texte der mitgelieferten Profile erscheinen
+    /// in der aktuellen Sprache, eigene Texte so, wie sie in der Datei stehen.
+    pub fn display_description(&self) -> &str {
+        let d = self.description.as_str();
+        match BUILTIN_DESCRIPTIONS
+            .iter()
+            .position(|(de, en)| d == *de || d == *en)
+        {
+            Some(i) => builtin_description(i),
+            None => d,
+        }
+    }
+}
+
 impl Default for Profile {
     fn default() -> Self {
         Self {
-            description: crate::tr!(
-                "Standardprofil: TFTP read-only auf allen Interfaces",
-                "Default profile: read-only TFTP on all interfaces"
-            )
-            .into(),
+            description: builtin_description(0).into(),
             interface: Ipv4Addr::UNSPECIFIED,
             root_dir: PathBuf::from("tftp-root"),
             upload_dir: PathBuf::from("uploads"),
@@ -343,11 +387,7 @@ impl Default for Config {
         profiles.insert(
             "pxe-install".to_string(),
             Profile {
-                description: crate::tr!(
-                    "PXE/UEFI-Netzwerkinstallation via ProxyDHCP + TFTP + HTTP",
-                    "PXE/UEFI network installation via ProxyDHCP + TFTP + HTTP"
-                )
-                .into(),
+                description: builtin_description(1).into(),
                 auto_shutdown_minutes: 60,
                 http: HttpConfig {
                     enabled: true,
@@ -365,11 +405,7 @@ impl Default for Config {
         profiles.insert(
             "voip-provisioning".to_string(),
             Profile {
-                description: crate::tr!(
-                    "Telefon-Provisionierung mit gerätespezifischen Templates",
-                    "Phone provisioning with device-specific templates"
-                )
-                .into(),
+                description: builtin_description(2).into(),
                 http: HttpConfig {
                     enabled: true,
                     ..HttpConfig::default()
@@ -399,11 +435,7 @@ impl Default for Config {
         profiles.insert(
             "router-recovery".to_string(),
             Profile {
-                description: crate::tr!(
-                    "Firmware-Recovery/Backup: TFTP mit Upload-Jail und Syslog",
-                    "Firmware recovery/backup: TFTP with upload jail and Syslog"
-                )
-                .into(),
+                description: builtin_description(3).into(),
                 auto_shutdown_minutes: 30,
                 tftp: TftpConfig {
                     allow_write: true,
@@ -411,6 +443,23 @@ impl Default for Config {
                 },
                 syslog: SyslogConfig {
                     enabled: true,
+                    ..SyslogConfig::default()
+                },
+                ..Profile::default()
+            },
+        );
+
+        profiles.insert(
+            "syslog-collector".to_string(),
+            Profile {
+                description: builtin_description(4).into(),
+                tftp: TftpConfig {
+                    enabled: false,
+                    ..TftpConfig::default()
+                },
+                syslog: SyslogConfig {
+                    enabled: true,
+                    save_file: Some(PathBuf::from("syslog.log")),
                     ..SyslogConfig::default()
                 },
                 ..Profile::default()
@@ -758,6 +807,22 @@ fn resolve(base: &Path, path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_descriptions_follow_the_language() {
+        // Tests laufen auf Deutsch: Die englische Fassung aus der Datei wird deutsch angezeigt.
+        let mut p = Profile {
+            description: BUILTIN_DESCRIPTIONS[4].1.into(),
+            ..Profile::default()
+        };
+        assert_eq!(p.display_description(), BUILTIN_DESCRIPTIONS[4].0);
+        p.description = "Mein Labor".into();
+        assert_eq!(p.display_description(), "Mein Labor");
+        let cfg = Config::default();
+        assert_eq!(cfg.profiles.len(), 5);
+        let sys = &cfg.profiles["syslog-collector"];
+        assert!(sys.syslog.enabled && !sys.tftp.enabled && !sys.dhcp.enabled);
+    }
 
     #[test]
     fn default_config_round_trips_through_toml() {

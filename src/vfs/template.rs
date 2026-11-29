@@ -35,6 +35,26 @@ impl Vars {
     }
 }
 
+/// Mitgelieferte Beispiel-Templates, passend zu den Regeln des Profils `voip-provisioning`.
+const SAMPLES: [(&str, &[u8]); 2] = [
+    (
+        "sep-default.cnf.xml",
+        include_bytes!("../../assets/templates/sep-default.cnf.xml"),
+    ),
+    (
+        "default.cfg",
+        include_bytes!("../../assets/templates/default.cfg"),
+    ),
+];
+
+/// Inhalt des Beispiel-Templates mit diesem Dateinamen.
+pub fn sample(file_name: &str) -> Option<&'static [u8]> {
+    SAMPLES
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(file_name))
+        .map(|(_, c)| *c)
+}
+
 /// Ersetzt Platzhalter byteweise – Templates dürfen jede ASCII-kompatible Kodierung haben.
 pub fn render(template: &[u8], vars: &Vars) -> Vec<u8> {
     let mut out = Vec::with_capacity(template.len() + 64);

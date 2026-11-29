@@ -63,6 +63,10 @@ pub struct Cli {
     #[arg(long)]
     pub list_interfaces: bool,
 
+    /// iPXE-Bootdateien und wimboot von ipxe.org/GitHub ins Root laden und beenden.
+    #[arg(long)]
+    pub download_ipxe: bool,
+
     /// Sprache (auto = Systemsprache; überschreibt `language` aus der Konfiguration).
     #[arg(long, value_enum, value_name = "SPRACHE")]
     pub lang: Option<crate::i18n::Language>,
@@ -169,7 +173,7 @@ fn localize(cmd: Command, lang: Lang) -> Command {
     if lang == Lang::De {
         return cmd;
     }
-    let help: [(&str, &str, Option<&str>); 11] = [
+    let help: [(&str, &str, Option<&str>); 12] = [
         (
             "headless",
             "Run without GUI (services run until Ctrl+C or auto-shutdown).",
@@ -209,6 +213,11 @@ fn localize(cmd: Command, lang: Lang) -> Command {
         (
             "list_interfaces",
             "List detected IPv4 interfaces and exit.",
+            None,
+        ),
+        (
+            "download_ipxe",
+            "Download the iPXE boot files and wimboot from ipxe.org/GitHub into the root and exit.",
             None,
         ),
         (

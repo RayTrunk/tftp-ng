@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Beispiel-Template von tftp-NG für Cisco-IP-Telefone (SEP<MAC>.cnf.xml).
+  Example template from tftp-NG for Cisco IP phones (SEP<MAC>.cnf.xml).
+
+  Erzeugt für / generated for: {{CLIENT_MAC}} ({{CLIENT_IP}}), {{TIMESTAMP}}
+  Anpassen: CUCM-/CallManager-Adresse, Firmware (loadInformation), Sprache, Zeitzone.
+  Adjust: CUCM/CallManager address, firmware (loadInformation), locale, time zone.
+-->
+<device>
+  <deviceProtocol>SIP</deviceProtocol>
+  <devicePool>
+    <dateTimeSetting>
+      <dateTemplate>D.M.Y</dateTemplate>
+      <timeZone>W. Europe Standard/Daylight Time</timeZone>
+      <ntps>
+        <ntp>
+          <name>{{SERVER_IP}}</name>
+          <ntpMode>Unicast</ntpMode>
+        </ntp>
+      </ntps>
+    </dateTimeSetting>
+    <callManagerGroup>
+      <members>
+        <member priority="0">
+          <callManager>
+            <ports>
+              <ethernetPhonePort>2000</ethernetPhonePort>
+              <sipPort>5060</sipPort>
+            </ports>
+            <processNodeName>{{SERVER_IP}}</processNodeName>
+          </callManager>
+        </member>
+      </members>
+    </callManagerGroup>
+  </devicePool>
+  <loadInformation></loadInformation>
+  <userLocale>
+    <name>German_Germany</name>
+    <langCode>de_DE</langCode>
+  </userLocale>
+  <networkLocale>Germany</networkLocale>
+  <syslogServer>{{SERVER_IP}}</syslogServer>
+</device>

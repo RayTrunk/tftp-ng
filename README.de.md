@@ -51,6 +51,7 @@ tftp-ng --headless -p pxe-install -i 192.168.10.1 -r /srv/tftp --auto-shutdown 6
 tftp-ng --probe                           # Selbsttest; Exit-Code 0 = OK, 1 = Warnungen, 2 = Fehler
 tftp-ng --list-profiles                   # Profile auflisten (legt tftp-ng.toml an, falls sie fehlt)
 tftp-ng --list-interfaces                 # IPv4-Interfaces des Systems
+tftp-ng --download-ipxe                   # iPXE-Bootdateien und wimboot ins Root laden (ipxe.org/GitHub)
 tftp-ng --lang en                         # Sprache für diese Sitzung: auto, de oder en
 ```
 
@@ -69,7 +70,7 @@ durchsuchbar. Der Text steht in [`docs/help.de.md`](docs/help.de.md) und [`docs/
 und ist ins Programm eingebettet, er funktioniert also auch ohne Internet.
 
 Beim ersten Start entsteht `tftp-ng.toml` neben der Executable mit den Profilen
-`default`, `pxe-install`, `voip-provisioning` und `router-recovery`. Relative Pfade in der
+`default`, `pxe-install`, `voip-provisioning`, `router-recovery` und `syslog-collector`. Relative Pfade in der
 Konfiguration beziehen sich auf diesen Ordner; Exe, Konfiguration und Root-Verzeichnis können so gemeinsam
 auf einen USB-Stick. Ein relatives `-r` bezieht sich dagegen auf das aktuelle Arbeitsverzeichnis.
 CLI-Angaben (`-p`, `-i`, `-r`, `--auto-shutdown`) gelten nur für die Sitzung: „Speichern“ in der GUI
@@ -144,7 +145,7 @@ danach selbst. In QEMU mit den genannten ISOs getestet (BIOS, iPXE):
 | Ubuntu, Mint, Zorin (casper) | `casper/vmlinuz*` | `url=` lädt die **ganze ISO in den RAM**: Der Client braucht etwa die doppelte ISO-Größe an RAM | Rescuezilla 2.6.2 (Ubuntu 26.04) mit 6 GB |
 | Arch Linux und archiso-Ableger | `<dir>/boot/x86_64/vmlinuz*` und `<dir>/x86_64/airootfs.*` | `archiso_http_srv=` | Arch 2026.08, SystemRescue 13.01 |
 | Fedora, RHEL, Alma, Rocky | `images/pxeboot/vmlinuz` oder `boot/x86_64/loader/linux` | Live: `root=live:` mit `LiveOS/squashfs.img`; Installations-DVD: `inst.repo=` | Fedora 44 COSMIC Live |
-| Windows, WinPE | `sources/boot.wim`, `boot/bcd`, `boot/boot.sdi` | [wimboot](https://ipxe.org/wimboot) (Datei `wimboot` ins Root-Verzeichnis legen) | Windows 11 25H2 (UEFI, bis `install.bat`) |
+| Windows, WinPE | `sources/boot.wim`, `boot/bcd`, `boot/boot.sdi` | [wimboot](https://ipxe.org/wimboot) (`wimboot` im Root: „Herunterladen“ im Tab DHCP / PXE oder `--download-ipxe`) | Windows 11 25H2 (UEFI, bis `install.bat`) |
 
 **Windows-Setup braucht eine SMB-Freigabe.** Die `boot.wim` einer Installations-ISO startet nur Windows PE mit
 Setup; Setup sucht danach `sources/install.wim`, und die können TFTP und HTTP nicht liefern. Den Inhalt der ISO auf

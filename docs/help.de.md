@@ -12,12 +12,13 @@ Vor dem ersten Einsatz in einem fremden Netz lohnt sich der Self-Check im Tab �
 
 ## Profile und Konfigurationsdatei
 
-Alle Einstellungen stehen in `tftp-ng.toml` neben dem Programm. Fehlt die Datei, legt tftp-NG sie mit vier Profilen an:
+Alle Einstellungen stehen in `tftp-ng.toml` neben dem Programm. Fehlt die Datei, legt tftp-NG sie mit fünf Profilen an:
 
 - `default`: TFTP und HTTP, nur lesen
 - `pxe-install`: Netzwerk-Boot mit ProxyDHCP und HTTP
 - `voip-provisioning`: Telefone mit gerätespezifischen Templates versorgen
 - `router-recovery`: Firmware per TFTP auf Router und Switches spielen
+- `syslog-collector`: Syslog-Meldungen auf UDP 514 sammeln und nach `syslog.log` schreiben
 
 Über **Verwalten…** lassen sich Profile umbenennen, kopieren und löschen. Relative Pfade beziehen sich auf den Ordner der Konfigurationsdatei. So können Programm, Konfiguration und Root zusammen auf einem USB-Stick liegen.
 
@@ -73,7 +74,7 @@ Das Bootmenü startet Windows PE mit Setup aus der ISO. Die eigentlichen Install
 
 1. Den Inhalt der Windows-ISO in eine SMB-Freigabe kopieren, zum Beispiel `\\server\win11`.
 2. Die Freigabe im Tab „TFTP & HTTP“ unter **Windows-Freigabe** eintragen.
-3. Die Datei `wimboot` von ipxe.org ins Root-Verzeichnis legen.
+3. Die Datei `wimboot` ins Root legen, am einfachsten mit **Herunterladen** im Tab „DHCP / PXE“.
 
 Beim Booten startet Windows PE das Netzwerk, verbindet die Freigabe und startet `setup.exe` von dort. Fehlen Rechte, fragt es nach Benutzername und Passwort.
 
@@ -89,6 +90,8 @@ Platzhalter in Vorlagen:
 
 Die MAC stammt aus der DHCP-Lease-Tabelle oder aus dem Dateinamen.
 
+Das Profil `voip-provisioning` bringt zwei Beispiel-Templates mit: `templates/sep-default.cnf.xml` und `templates/default.cfg`. Fehlen sie im Root, legt tftp-NG sie beim Start an. Eigene Änderungen an den Dateien bleiben erhalten.
+
 ## DHCP und PXE
 
 Es gibt zwei Betriebsarten:
@@ -101,6 +104,8 @@ Der **Schutz** schaltet Standard-DHCP für die Sitzung auf ProxyDHCP um, wenn be
 Die Bootdatei hängt von der Architektur des Clients ab (Option 93): BIOS, UEFI x64 und UEFI ARM64 bekommen je eine eigene Datei. Meldet sich bereits iPXE (Option 77), bekommt es das Skript `boot.ipxe`. UEFI-HTTP-Boot-Clients erhalten eine HTTP-Adresse.
 
 Die Tabelle **Leases & PXE-Clients** zeigt, wer wann welche Bootdatei bekommen hat.
+
+Die Bootdateien von iPXE und `wimboot` liefert tftp-NG nicht mit. **Herunterladen** im Abschnitt „iPXE und wimboot“ holt sie von boot.ipxe.org und GitHub und legt sie unter den eingetragenen Namen ins Root.
 
 ## Syslog
 
@@ -128,6 +133,7 @@ tftp-ng --headless -p pxe-install -i 192.168.10.1 -r /srv/tftp --auto-shutdown 6
 tftp-ng --probe                 Self-Check; Exitcode 0 = OK, 1 = Warnungen, 2 = Fehler
 tftp-ng --list-profiles         Profile auflisten
 tftp-ng --list-interfaces       IPv4-Interfaces des Systems
+tftp-ng --download-ipxe         iPXE-Bootdateien und wimboot ins Root laden
 tftp-ng --lang de               Sprache: auto, de oder en
 tftp-ng --help                  alle Optionen
 ```

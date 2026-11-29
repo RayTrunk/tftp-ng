@@ -7,6 +7,7 @@ pub mod app;
 pub mod cli;
 pub mod config;
 pub mod diag;
+pub mod fetch;
 #[cfg(feature = "gui")]
 pub mod gui;
 pub mod i18n;

@@ -203,6 +203,9 @@ impl Supervisor {
                 root.display()
             )
         })?;
+        if p.templates.enabled {
+            create_sample_templates(&root, &p.templates.rules);
+        }
         let upload_dir = rc.upload_dir();
         if (p.tftp.enabled && p.tftp.allow_write) || (p.http.enabled && p.http.allow_upload) {
             std::fs::create_dir_all(&upload_dir).with_context(|| {
@@ -572,6 +575,45 @@ impl Drop for Supervisor {
     }
 }
 
+/// Legt fehlende Beispiel-Templates an, auf die eine Regel zeigt (etwa die des Profils
+/// `voip-provisioning`). Vorhandene Dateien bleiben unangetastet.
+fn create_sample_templates(root: &std::path::Path, rules: &[crate::config::TemplateRule]) {
+    use std::path::Component;
+    for rule in rules {
+        let rel = &rule.template;
+        if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+            continue;
+        }
+        let Some(content) = rel
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(crate::vfs::template::sample)
+        else {
+            continue;
+        };
+        let path = root.join(rel);
+        if path.exists() {
+            continue;
+        }
+        let res = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, content));
+        match res {
+            Ok(()) => tracing::info!(target: "core", "{}", crate::trf!(
+                "Beispiel-Template angelegt: {}",
+                "Sample template created: {}",
+                path.display()
+            )),
+            Err(e) => tracing::warn!(target: "core", "{}", crate::trf!(
+                "Beispiel-Template {} nicht anlegbar: {e}",
+                "Cannot create sample template {}: {e}",
+                path.display()
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
@@ -649,5 +691,25 @@ mod tests {
             .local_addr()
             .unwrap()
             .port()
+    }
+
+    #[test]
+    fn sample_templates_are_created_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let rules = crate::config::Config::default().profiles["voip-provisioning"]
+            .templates
+            .rules
+            .clone();
+        create_sample_templates(dir.path(), &rules);
+        let xml = dir.path().join("templates/sep-default.cnf.xml");
+        assert!(
+            std::fs::read_to_string(&xml)
+                .unwrap()
+                .contains("{{SERVER_IP}}")
+        );
+        assert!(dir.path().join("templates/default.cfg").exists());
+        std::fs::write(&xml, "eigen").unwrap();
+        create_sample_templates(dir.path(), &rules);
+        assert_eq!(std::fs::read_to_string(&xml).unwrap(), "eigen");
     }
 }

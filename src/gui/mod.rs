@@ -133,7 +133,12 @@ pub struct GuiApp {
     // Hilfe
     help_search: String,
     help_chapter: usize,
+
+    // Download von iPXE/wimboot
+    download_rx: Option<std::sync::mpsc::Receiver<DownloadResult>>,
 }
+
+type DownloadResult = Vec<(String, anyhow::Result<(PathBuf, u64)>)>;
 
 pub fn run(init: GuiInit) -> anyhow::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
@@ -206,6 +211,7 @@ impl GuiApp {
             new_rule: (String::new(), String::new()),
             help_search: String::new(),
             help_chapter: 0,
+            download_rx: None,
         };
         #[cfg(debug_assertions)]
         app.apply_debug_env();
@@ -235,6 +241,70 @@ impl GuiApp {
                     }
                 }
             }
+        }
+    }
+
+    /// Lädt iPXE/wimboot in einem eigenen Thread; das Ergebnis holt [`Self::poll_ipxe_download`].
+    fn start_ipxe_download(&mut self, root: PathBuf, plan: Vec<crate::fetch::BootDownload>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tracing::info!(target: "core", "{}", crate::trf!(
+            "Lade {} Bootdateien nach {}",
+            "Downloading {} boot files to {}",
+            plan.len(),
+            root.display()
+        ));
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::fetch::download_all(&root, &plan));
+        });
+        self.download_rx = Some(rx);
+    }
+
+    fn poll_ipxe_download(&mut self) {
+        let Some(rx) = &self.download_rx else {
+            return;
+        };
+        let results = match rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Vec::new(),
+        };
+        self.download_rx = None;
+        let mut failed = Vec::new();
+        for (name, res) in &results {
+            match res {
+                Ok((path, size)) => tracing::info!(target: "core", "{}", crate::trf!(
+                    "Heruntergeladen: {} ({})",
+                    "Downloaded: {} ({})",
+                    path.display(),
+                    crate::servers::human_bytes(*size)
+                )),
+                Err(e) => {
+                    tracing::warn!(target: "core", "{}", crate::trf!(
+                        "Download von {name} fehlgeschlagen: {e:#}",
+                        "Download of {name} failed: {e:#}"
+                    ));
+                    failed.push(name.as_str());
+                }
+            }
+        }
+        if failed.is_empty() && !results.is_empty() {
+            self.set_status(
+                crate::trf!(
+                    "{} Bootdateien heruntergeladen",
+                    "{} boot files downloaded",
+                    results.len()
+                ),
+                false,
+            );
+        } else {
+            let names = failed.join(", ");
+            self.set_status(
+                crate::trf!(
+                    "Download fehlgeschlagen: {names} (Details im Log)",
+                    "Download failed: {names} (details in the log)"
+                ),
+                true,
+            );
         }
     }
 
@@ -289,6 +359,8 @@ impl GuiApp {
             let excess = self.syslog.len() - MAX_LOG_ROWS;
             self.syslog.drain(..excess);
         }
+
+        self.poll_ipxe_download();
 
         if self.sup.poll() {
             self.running_profile = None;
@@ -461,7 +533,7 @@ impl GuiApp {
                 .show_ui(ui, |ui| {
                     for (name, p) in &self.config.profiles {
                         ui.selectable_value(&mut self.selected, name.clone(), name.as_str())
-                            .on_hover_text(&p.description);
+                            .on_hover_text(p.display_description());
                     }
                 });
             if self.selected != before {
@@ -595,7 +667,7 @@ impl GuiApp {
                 ui.label("Name");
                 widgets::text_field(ui, &mut self.rename_buf, 160.0);
             });
-            let mut desc = self.profile().description.clone();
+            let mut desc = self.profile().display_description().to_string();
             ui.horizontal(|ui| {
                 ui.label(crate::tr!("Beschreibung", "Description"));
                 if widgets::text_field(ui, &mut desc, 200.0) {
@@ -846,11 +918,12 @@ impl eframe::App for GuiApp {
                 }
             });
 
-        let interval = if self.sup.is_running() || self.diag_rx.is_some() {
-            250
-        } else {
-            1000
-        };
+        let interval =
+            if self.sup.is_running() || self.diag_rx.is_some() || self.download_rx.is_some() {
+                250
+            } else {
+                1000
+            };
         ui.ctx()
             .request_repaint_after(Duration::from_millis(interval));
     }
