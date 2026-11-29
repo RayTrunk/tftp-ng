@@ -12,7 +12,7 @@ Before the first use in an unfamiliar network, run the self-check in the "Diagno
 
 ## Profiles and configuration file
 
-All settings live in `tftp-ng.toml` next to the executable. If the file is missing, tftp-NG creates it with five profiles:
+All settings live in `tftp-ng.toml` next to the executable. With the installed version (setup) the file is in `%APPDATA%\tftp-NG` instead. The "Settings" tab shows the exact path. If the file is missing, tftp-NG creates it with five profiles:
 
 - `default`: TFTP and HTTP, read-only
 - `pxe-install`: network boot with ProxyDHCP and HTTP

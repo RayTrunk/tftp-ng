@@ -12,7 +12,7 @@ Vor dem ersten Einsatz in einem fremden Netz lohnt sich der Self-Check im Tab �
 
 ## Profile und Konfigurationsdatei
 
-Alle Einstellungen stehen in `tftp-ng.toml` neben dem Programm. Fehlt die Datei, legt tftp-NG sie mit fünf Profilen an:
+Alle Einstellungen stehen in `tftp-ng.toml` neben dem Programm. Bei der installierten Version (Setup) liegt die Datei stattdessen in `%APPDATA%\tftp-NG`. Den genauen Pfad zeigt der Tab „Einstellungen“. Fehlt die Datei, legt tftp-NG sie mit fünf Profilen an:
 
 - `default`: TFTP und HTTP, nur lesen
 - `pxe-install`: Netzwerk-Boot mit ProxyDHCP und HTTP

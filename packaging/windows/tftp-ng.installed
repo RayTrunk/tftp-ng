@@ -1,0 +1,5 @@
+This file marks an installed copy of tftp-NG. As long as it exists and there is no
+tftp-ng.toml in this folder, tftp-NG keeps its configuration in %APPDATA%\tftp-NG.
+
+Diese Datei kennzeichnet eine installierte Kopie von tftp-NG. Solange sie existiert und in
+diesem Ordner keine tftp-ng.toml liegt, speichert tftp-NG seine Konfiguration in %APPDATA%\tftp-NG.

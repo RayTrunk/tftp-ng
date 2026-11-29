@@ -495,13 +495,43 @@ impl Default for Config {
 // Laden / Speichern
 // ---------------------------------------------------------------------------
 
-/// Standardpfad: `tftp-ng.toml` neben der Executable (Portable-Betrieb).
+/// Legt der Windows-Installer neben die Executable. Dann steht die Konfiguration im
+/// Benutzerprofil, weil normale Benutzer in `C:\Program Files` nicht schreiben dürfen.
+pub const INSTALLED_MARKER: &str = "tftp-ng.installed";
+
+/// Standardpfad: `tftp-ng.toml` neben der Executable (Portable-Betrieb). Bei einer
+/// installierten Version (Markierungsdatei, aber keine `tftp-ng.toml` daneben) liegt sie unter
+/// `%APPDATA%\tftp-NG` bzw. `~/.config/tftp-ng`.
 pub fn default_config_path() -> PathBuf {
-    std::env::current_exe()
+    let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(CONFIG_FILE_NAME)
+        .unwrap_or_else(|| PathBuf::from("."));
+    config_path_in(&exe_dir, user_config_dir())
+}
+
+fn config_path_in(exe_dir: &Path, user_dir: Option<PathBuf>) -> PathBuf {
+    let portable = exe_dir.join(CONFIG_FILE_NAME);
+    if portable.is_file() || !exe_dir.join(INSTALLED_MARKER).is_file() {
+        return portable;
+    }
+    user_dir.map_or(portable, |dir| dir.join(CONFIG_FILE_NAME))
+}
+
+/// Konfigurationsordner im Benutzerprofil.
+fn user_config_dir() -> Option<PathBuf> {
+    let non_empty = |key: &str| {
+        std::env::var_os(key)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    if cfg!(windows) {
+        non_empty("APPDATA").map(|d| d.join("tftp-NG"))
+    } else {
+        non_empty("XDG_CONFIG_HOME")
+            .or_else(|| non_empty("HOME").map(|h| h.join(".config")))
+            .map(|d| d.join("tftp-ng"))
+    }
 }
 
 /// Konfiguration plus Information, woher sie stammt.
@@ -857,6 +887,33 @@ fn resolve(base: &Path, path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_version_keeps_its_config_in_the_profile() {
+        let exe = tempfile::tempdir().unwrap();
+        let user = exe.path().join("profile");
+        // Portabel: keine Markierung, Konfiguration neben der Executable.
+        assert_eq!(
+            config_path_in(exe.path(), Some(user.clone())),
+            exe.path().join(CONFIG_FILE_NAME)
+        );
+        // Installiert: Markierung vorhanden, Konfiguration im Benutzerprofil.
+        fs::write(exe.path().join(INSTALLED_MARKER), "").unwrap();
+        assert_eq!(
+            config_path_in(exe.path(), Some(user.clone())),
+            user.join(CONFIG_FILE_NAME)
+        );
+        assert_eq!(
+            config_path_in(exe.path(), None),
+            exe.path().join(CONFIG_FILE_NAME)
+        );
+        // Eine vorhandene tftp-ng.toml neben der Executable hat immer Vorrang.
+        fs::write(exe.path().join(CONFIG_FILE_NAME), "").unwrap();
+        assert_eq!(
+            config_path_in(exe.path(), Some(user)),
+            exe.path().join(CONFIG_FILE_NAME)
+        );
+    }
 
     #[test]
     fn new_builtin_profiles_are_added_once() {

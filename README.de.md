@@ -39,6 +39,16 @@ Fertige Builds für Windows x64, Linux x64 (mit GUI) und Linux x64 headless (mus
 liegen unter [Releases](https://github.com/RayTrunk/tftp-ng/releases), jeweils mit `SHA256SUMS.txt`.
 Die Windows-Exe ist nicht signiert; SmartScreen fragt deshalb beim ersten Start nach.
 
+Für Windows gibt es zwei Varianten:
+
+* **Portabel** (`tftp-ng-windows-x64.zip`): entpacken und starten. Die `tftp-ng.toml` liegt neben der
+  Exe; Programm, Konfiguration und Root passen so zusammen auf einen USB-Stick.
+* **Installer** (`tftp-ng-windows-x64-setup.exe`): installiert für alle Benutzer nach
+  `C:\Program Files\tftp-NG`, mit Startmenü-Eintrag und auf Wunsch einer Freigabe in der Windows-Firewall
+  (braucht Administratorrechte; die Deinstallation entfernt die Freigabe wieder). Die Konfiguration liegt
+  dann pro Benutzer in `%APPDATA%\tftp-NG\tftp-ng.toml`. „Nur für mich installieren“ geht ohne
+  Administratorrechte, dann aber ohne Firewall-Freigabe.
+
 ## Bauen mit Cargo
 
 ```bash

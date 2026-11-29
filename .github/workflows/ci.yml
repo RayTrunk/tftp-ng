@@ -95,10 +95,21 @@ jobs:
           mkdir "$dir"
           cp target/${{ matrix.target }}/release/${{ matrix.bin }} README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.html "$dir"/
           if [ "$RUNNER_OS" = Windows ]; then 7z a -bso0 "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
+      - name: Installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q "/DAppExe=$PWD/target/${{ matrix.target }}/release/tftp-ng.exe" packaging/windows/tftp-ng.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/installer/tftp-ng-windows-x64-setup.exe .
       - uses: actions/upload-artifact@v6
         with:
           name: tftp-ng-${{ matrix.name }}
-          path: tftp-ng-${{ matrix.name }}.*
+          path: |
+            tftp-ng-${{ matrix.name }}.*
+            tftp-ng-${{ matrix.name }}-setup.exe
           if-no-files-found: error
 
   release:

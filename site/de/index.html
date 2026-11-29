@@ -91,7 +91,7 @@
       <a class="button secondary" href="https://github.com/RayTrunk/tftp-ng/releases/latest">Download für Linux</a>
       <a class="button secondary" href="https://github.com/RayTrunk/tftp-ng">Quellcode auf GitHub</a>
     </div>
-    <div class="meta">Deutsch · <a href="../" hreflang="en" lang="en">English</a> &nbsp;·&nbsp; MIT oder Apache-2.0 &nbsp;·&nbsp; keine Installation nötig</div>
+    <div class="meta">Deutsch · <a href="../" hreflang="en" lang="en">English</a> &nbsp;·&nbsp; MIT oder Apache-2.0 &nbsp;·&nbsp; portabel oder mit Installer</div>
     <div class="shot"><img src="../screenshots/de-dashboard.png" alt="Live-Log von tftp-NG mit DHCP-Angeboten, TFTP-Transfers, einem gerenderten Template, HTTP-Anfragen und Syslog-Meldungen" width="1518" height="1022"></div>
   </div>
 
@@ -150,8 +150,10 @@ tftp-ng --lang de               <span class="c"># Sprache: auto, de oder en</spa
   <section id="download" class="download">
     <h2>Download</h2>
     <div class="grid">
-      <div class="card"><h3>Windows x64</h3>
-        <p><code>tftp-ng-windows-x64.zip</code> entpacken und <code>tftp-ng.exe</code> starten. Nichts zu installieren.</p></div>
+      <div class="card"><h3>Windows x64, Installer</h3>
+        <p><code>tftp-ng-windows-x64-setup.exe</code> installiert für alle Benutzer, mit Startmenü-Eintrag und auf Wunsch der Freigabe in der Windows-Firewall. Die Konfiguration liegt pro Benutzer in <code>%APPDATA%\tftp-NG</code>.</p></div>
+      <div class="card"><h3>Windows x64, portabel</h3>
+        <p><code>tftp-ng-windows-x64.zip</code> entpacken und <code>tftp-ng.exe</code> starten. Die Konfiguration bleibt neben dem Programm, bereit für den USB-Stick.</p></div>
       <div class="card"><h3>Linux x64 mit GUI</h3>
         <p><code>tftp-ng-linux-x64.tar.gz</code>. Die GUI nutzt die X11- oder Wayland- und OpenGL-Bibliotheken des Systems.</p></div>
       <div class="card"><h3>Linux x64 headless</h3>

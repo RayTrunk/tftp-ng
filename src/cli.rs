@@ -31,7 +31,8 @@ pub struct Cli {
     #[arg(long)]
     pub headless: bool,
 
-    /// Pfad zur Konfigurationsdatei [Standard: tftp-ng.toml neben der Executable].
+    /// Pfad zur Konfigurationsdatei [Standard: tftp-ng.toml neben der Executable,
+    /// bei installierter Version im Benutzerprofil].
     #[arg(long, short = 'c', value_name = "PFAD")]
     pub config: Option<PathBuf>,
 
@@ -182,7 +183,7 @@ fn localize(cmd: Command, lang: Lang) -> Command {
         ),
         (
             "config",
-            "Path to the configuration file [default: tftp-ng.toml next to the executable].",
+            "Path to the configuration file [default: tftp-ng.toml next to the executable; for the installed version in the user profile].",
             Some("PATH"),
         ),
         (
