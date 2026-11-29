@@ -107,6 +107,31 @@ The **Leases & PXE clients** table shows who got which boot file and when.
 
 tftp-NG does not ship the iPXE boot files and `wimboot`. **Download** in the "iPXE and wimboot" section fetches them from boot.ipxe.org and GitHub and puts them into the root under the names entered above. It only fetches missing files. Anything already in the root, such as your own `bootaa64.efi` or GRUB, is never replaced. To update a file, delete the old one first.
 
+### ProxyDHCP across VLANs
+
+If the client sits in a different VLAN than tftp-NG, its DISCOVER broadcast never reaches tftp-NG directly. You still don't need a separate relay mode: the router's DHCP relay forwards the DISCOVER to every configured helper address and sets `giaddr`. Add tftp-NG as a second helper address next to the existing DHCP server. The offer goes back to the relay, which passes it on into the client VLAN. The following request on port 4011 already arrives as unicast and needs no relay.
+
+Cisco IOS, example with client VLAN 20, the existing DHCP server at 10.0.10.5 and tftp-NG at 10.0.10.20:
+
+```
+interface Vlan20
+ ip helper-address 10.0.10.5
+ ip helper-address 10.0.10.20
+```
+
+MikroTik RouterOS, same addresses, the router has 10.0.20.1 in VLAN 20:
+
+```
+/ip dhcp-relay
+add name=relay-vlan20 interface=vlan20 local-address=10.0.20.1 dhcp-server=10.0.10.5,10.0.10.20 disabled=no
+```
+
+If the MikroTik itself is the DHCP server for the VLAN, there is no relay. In that case set `next-server` and `boot-file-name` in the router's DHCP server and leave tftp-NG's ProxyDHCP off.
+
+- The server address tftp-NG puts into its replies (option 54 and `siaddr`) must be reachable from the client VLAN. On machines with several network adapters, bind tftp-NG to that address instead of `0.0.0.0`.
+- Between the VLANs, UDP 67, 4011 and 69, the TFTP data ports and, for HTTP boot, the HTTP port must be open.
+- Standard DHCP serves a single subnet only. For clients behind a relay, use ProxyDHCP.
+
 ## Syslog
 
 The syslog server receives messages per RFC 3164 and RFC 5424, on UDP port 514 by default. Filters by severity, source and full text narrow the list. **Record to file** additionally writes all messages to a file.

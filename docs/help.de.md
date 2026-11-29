@@ -107,6 +107,31 @@ Die Tabelle **Leases & PXE-Clients** zeigt, wer wann welche Bootdatei bekommen h
 
 Die Bootdateien von iPXE und `wimboot` liefert tftp-NG nicht mit. **Herunterladen** im Abschnitt „iPXE und wimboot“ holt sie von boot.ipxe.org und GitHub und legt sie unter den eingetragenen Namen ins Root. Es lädt nur fehlende Dateien. Was schon im Root liegt, etwa ein eigenes `bootaa64.efi` oder GRUB, ersetzt es nie. Zum Aktualisieren die alte Datei vorher löschen.
 
+### ProxyDHCP über VLANs
+
+Steht der Client in einem anderen VLAN als tftp-NG, erreicht sein DISCOVER-Broadcast tftp-NG nicht direkt. Ein eigener Relay-Modus ist trotzdem nicht nötig: Der DHCP-Relay des Routers schickt das DISCOVER an jede eingetragene Helper-Adresse und setzt dabei `giaddr`. tftp-NG trägt man als zweite Helper-Adresse neben dem vorhandenen DHCP-Server ein. Das Angebot geht an den Relay zurück, der es ins Client-VLAN weitergibt. Die anschließende Anfrage auf Port 4011 kommt bereits per Unicast und braucht keinen Relay.
+
+Cisco IOS, Beispiel mit dem Client-VLAN 20, dem vorhandenen DHCP-Server 10.0.10.5 und tftp-NG auf 10.0.10.20:
+
+```
+interface Vlan20
+ ip helper-address 10.0.10.5
+ ip helper-address 10.0.10.20
+```
+
+MikroTik RouterOS, gleiche Adressen, der Router hat im VLAN 20 die Adresse 10.0.20.1:
+
+```
+/ip dhcp-relay
+add name=relay-vlan20 interface=vlan20 local-address=10.0.20.1 dhcp-server=10.0.10.5,10.0.10.20 disabled=no
+```
+
+Ist der MikroTik selbst der DHCP-Server des VLANs, gibt es dort keinen Relay. Dann trägt man im DHCP-Server des Routers `next-server` und `boot-file-name` ein und lässt den ProxyDHCP von tftp-NG aus.
+
+- Die Server-Adresse, die tftp-NG in seine Antworten schreibt (Option 54 und `siaddr`), muss aus dem Client-VLAN erreichbar sein. Auf Rechnern mit mehreren Netzwerkkarten tftp-NG deshalb an diese Adresse binden statt an `0.0.0.0`.
+- Zwischen den VLANs müssen UDP 67, 4011 und 69, die TFTP-Datenports und bei HTTP-Boot der HTTP-Port offen sein.
+- Standard-DHCP bedient nur ein Subnetz. Für Clients hinter einem Relay ProxyDHCP verwenden.
+
 ## Syslog
 
 Der Syslog-Server empfängt Meldungen nach RFC 3164 und RFC 5424, standardmäßig auf UDP-Port 514. Filter nach Schweregrad, Quelle und Volltext grenzen die Liste ein. **Mitschnitt in Datei** schreibt alle Meldungen zusätzlich in eine Datei.

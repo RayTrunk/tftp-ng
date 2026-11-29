@@ -739,4 +739,70 @@ mod tests {
                 .is_none()
         );
     }
+
+    /// Client in einem anderen VLAN: Der Router relayt das DISCOVER (giaddr gesetzt),
+    /// das PXE-REQUEST kommt danach geroutet per Unicast auf Port 4011.
+    #[tokio::test]
+    async fn proxy_mode_answers_relayed_clients() {
+        let s = server(DhcpMode::Proxy);
+        let relay = Ipv4Addr::new(10, 20, 0, 1);
+        let mut pxe = discover(
+            [3; 6],
+            &[
+                (opt::VENDOR_CLASS, b"PXEClient:Arch:00007"),
+                (opt::CLIENT_ARCH, &[0, 7]),
+            ],
+        );
+        pxe.giaddr = relay;
+        let boot = choose_boot(&pxe, &s.ctx.cfg.boot, None);
+
+        let relay_src: SocketAddr = "10.20.0.1:67".parse().unwrap();
+        let offer = s
+            .handle_proxy(&pxe, MessageType::Discover, false, Some(&boot))
+            .unwrap();
+        assert_eq!(offer.message_type(), Some(MessageType::Offer));
+        assert_eq!(offer.giaddr, relay, "giaddr bleibt für den Relay erhalten");
+        assert_eq!(
+            destination(&pxe, MessageType::Offer, relay_src, false),
+            "10.20.0.1:67".parse().unwrap(),
+            "OFFER geht an den Relay, nicht als Broadcast"
+        );
+        assert!(offer.yiaddr.is_unspecified());
+        assert_eq!(offer.get(opt::SERVER_ID), Some(&[127, 0, 0, 1][..]));
+        assert_eq!(offer.siaddr, Ipv4Addr::new(127, 0, 0, 1));
+        assert_eq!(offer.file, "ipxe.efi");
+        assert_eq!(offer.get(opt::BOOTFILE), Some(&b"ipxe.efi"[..]));
+        assert_eq!(offer.get(opt::VENDOR_CLASS), Some(&b"PXEClient"[..]));
+        assert_eq!(offer.get(opt::VENDOR_SPECIFIC), Some(&[6, 1, 8, 255][..]));
+
+        // Der Client hat jetzt eine Adresse vom echten DHCP und fragt direkt an.
+        let mut req = pxe.clone();
+        req.giaddr = Ipv4Addr::UNSPECIFIED;
+        req.ciaddr = Ipv4Addr::new(10, 20, 0, 57);
+        req.set(opt::MESSAGE_TYPE, [MessageType::Request as u8]);
+        let client_src: SocketAddr = "10.20.0.57:4011".parse().unwrap();
+        let ack = s
+            .handle_proxy(&req, MessageType::Request, true, Some(&boot))
+            .unwrap();
+        assert_eq!(ack.message_type(), Some(MessageType::Ack));
+        assert_eq!(ack.file, "ipxe.efi");
+        assert_eq!(
+            destination(&req, MessageType::Ack, client_src, true),
+            client_src,
+            "ACK geht per Unicast zurück an den Client"
+        );
+
+        // ROMs, die das REQUEST an Port 67 broadcasten: wieder über den Relay.
+        let mut bcast = pxe.clone();
+        bcast.set(opt::MESSAGE_TYPE, [MessageType::Request as u8]);
+        bcast.set(opt::SERVER_ID, [127, 0, 0, 1]);
+        let ack = s
+            .handle_proxy(&bcast, MessageType::Request, false, Some(&boot))
+            .unwrap();
+        assert_eq!(ack.giaddr, relay);
+        assert_eq!(
+            destination(&bcast, MessageType::Ack, relay_src, false),
+            "10.20.0.1:67".parse().unwrap()
+        );
+    }
 }
