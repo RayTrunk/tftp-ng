@@ -56,9 +56,20 @@ fn is_plain_file_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-/// Lädt alle Dateien aus `plan` nach `root`. Vorhandene Dateien werden erst ersetzt, wenn die
-/// neue vollständig angekommen ist. Liefert je Datei Pfad und Größe oder den Fehler.
-pub fn download_all(root: &Path, plan: &[BootDownload]) -> Vec<(String, Result<(PathBuf, u64)>)> {
+/// Ergebnis für eine Datei aus dem Plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fetched {
+    /// Neu heruntergeladen und abgelegt.
+    Written { path: PathBuf, size: u64 },
+    /// Eine Datei dieses Namens lag schon im Root und bleibt unverändert. Ob sie iPXE ist,
+    /// lässt sich nicht sicher erkennen (`undionly.kpxe` ist komprimiert); sie könnte auch
+    /// GRUB, shim oder ein eigenes iPXE-Build sein.
+    Kept(PathBuf),
+}
+
+/// Lädt alle Dateien aus `plan` nach `root`. Vorhandene Dateien werden nie ersetzt, auch nicht,
+/// wenn sie während des Downloads entstehen. Liefert je Datei das Ergebnis oder den Fehler.
+pub fn download_all(root: &Path, plan: &[BootDownload]) -> Vec<(String, Result<Fetched>)> {
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(60)))
         .user_agent(concat!("tftp-ng/", env!("CARGO_PKG_VERSION")))
@@ -69,7 +80,11 @@ pub fn download_all(root: &Path, plan: &[BootDownload]) -> Vec<(String, Result<(
         .collect()
 }
 
-fn download_one(agent: &ureq::Agent, root: &Path, d: &BootDownload) -> Result<(PathBuf, u64)> {
+fn download_one(agent: &ureq::Agent, root: &Path, d: &BootDownload) -> Result<Fetched> {
+    let target = root.join(&d.name);
+    if target.exists() {
+        return Ok(Fetched::Kept(target));
+    }
     let body = agent
         .get(d.url)
         .call()
@@ -81,14 +96,18 @@ fn download_one(agent: &ureq::Agent, root: &Path, d: &BootDownload) -> Result<(P
         .with_context(|| d.url.to_string())?;
     check_payload(&body)?;
     std::fs::create_dir_all(root)?;
-    let target = root.join(&d.name);
     let mut tmp = tempfile::NamedTempFile::new_in(root)?;
     tmp.write_all(&body)?;
     tmp.as_file().sync_all()?;
-    tmp.persist(&target)
-        .map_err(|e| e.error)
-        .with_context(|| target.display().to_string())?;
-    Ok((target, body.len() as u64))
+    match tmp.persist_noclobber(&target) {
+        Ok(_) => Ok(Fetched::Written {
+            path: target,
+            size: body.len() as u64,
+        }),
+        // In der Zwischenzeit angelegt: die fremde Datei gewinnt.
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(Fetched::Kept(target)),
+        Err(e) => Err(e.error).with_context(|| target.display().to_string()),
+    }
 }
 
 /// Grobe Plausibilitätsprüfung: keine leere Antwort und keine HTML-Fehlerseite.
@@ -144,5 +163,21 @@ mod tests {
         html.resize(4096, b' ');
         assert!(check_payload(&html).is_err());
         assert!(check_payload(&[0x4d, 0x5a].repeat(1024)).is_ok());
+    }
+
+    #[test]
+    fn existing_files_are_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("bootaa64.efi");
+        std::fs::write(&own, b"GRUB").unwrap();
+        // Die URL ist unerreichbar: Ein Download würde scheitern, also darf keiner stattfinden.
+        let plan = [BootDownload {
+            name: "bootaa64.efi".into(),
+            url: "http://127.0.0.1:9/never",
+        }];
+        let res = download_all(dir.path(), &plan);
+        assert_eq!(res.len(), 1);
+        assert_eq!(*res[0].1.as_ref().unwrap(), Fetched::Kept(own.clone()));
+        assert_eq!(std::fs::read(&own).unwrap(), b"GRUB");
     }
 }

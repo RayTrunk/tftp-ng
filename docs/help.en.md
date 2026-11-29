@@ -105,7 +105,7 @@ The boot file depends on the client architecture (option 93): BIOS, UEFI x64 and
 
 The **Leases & PXE clients** table shows who got which boot file and when.
 
-tftp-NG does not ship the iPXE boot files and `wimboot`. **Download** in the "iPXE and wimboot" section fetches them from boot.ipxe.org and GitHub and puts them into the root under the names entered above.
+tftp-NG does not ship the iPXE boot files and `wimboot`. **Download** in the "iPXE and wimboot" section fetches them from boot.ipxe.org and GitHub and puts them into the root under the names entered above. It only fetches missing files. Anything already in the root, such as your own `bootaa64.efi` or GRUB, is never replaced. To update a file, delete the old one first.
 
 ## Syslog
 

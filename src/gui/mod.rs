@@ -138,7 +138,7 @@ pub struct GuiApp {
     download_rx: Option<std::sync::mpsc::Receiver<DownloadResult>>,
 }
 
-type DownloadResult = Vec<(String, anyhow::Result<(PathBuf, u64)>)>;
+type DownloadResult = Vec<(String, anyhow::Result<crate::fetch::Fetched>)>;
 
 pub fn run(init: GuiInit) -> anyhow::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
@@ -270,14 +270,25 @@ impl GuiApp {
         };
         self.download_rx = None;
         let mut failed = Vec::new();
+        let mut written = 0usize;
         for (name, res) in &results {
             match res {
-                Ok((path, size)) => tracing::info!(target: "core", "{}", crate::trf!(
-                    "Heruntergeladen: {} ({})",
-                    "Downloaded: {} ({})",
-                    path.display(),
-                    crate::servers::human_bytes(*size)
-                )),
+                Ok(crate::fetch::Fetched::Written { path, size }) => {
+                    written += 1;
+                    tracing::info!(target: "core", "{}", crate::trf!(
+                        "Heruntergeladen: {} ({})",
+                        "Downloaded: {} ({})",
+                        path.display(),
+                        crate::servers::human_bytes(*size)
+                    ))
+                }
+                Ok(crate::fetch::Fetched::Kept(path)) => {
+                    tracing::info!(target: "core", "{}", crate::trf!(
+                        "Vorhanden, nicht ersetzt: {}",
+                        "Exists, not replaced: {}",
+                        path.display()
+                    ))
+                }
                 Err(e) => {
                     tracing::warn!(target: "core", "{}", crate::trf!(
                         "Download von {name} fehlgeschlagen: {e:#}",
@@ -290,9 +301,10 @@ impl GuiApp {
         if failed.is_empty() && !results.is_empty() {
             self.set_status(
                 crate::trf!(
-                    "{} Bootdateien heruntergeladen",
-                    "{} boot files downloaded",
-                    results.len()
+                    "{} Bootdateien heruntergeladen, {} vorhandene behalten",
+                    "{} boot files downloaded, {} existing ones kept",
+                    written,
+                    results.len() - written
                 ),
                 false,
             );

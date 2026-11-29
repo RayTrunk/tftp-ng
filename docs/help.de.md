@@ -105,7 +105,7 @@ Die Bootdatei hängt von der Architektur des Clients ab (Option 93): BIOS, UEFI 
 
 Die Tabelle **Leases & PXE-Clients** zeigt, wer wann welche Bootdatei bekommen hat.
 
-Die Bootdateien von iPXE und `wimboot` liefert tftp-NG nicht mit. **Herunterladen** im Abschnitt „iPXE und wimboot“ holt sie von boot.ipxe.org und GitHub und legt sie unter den eingetragenen Namen ins Root.
+Die Bootdateien von iPXE und `wimboot` liefert tftp-NG nicht mit. **Herunterladen** im Abschnitt „iPXE und wimboot“ holt sie von boot.ipxe.org und GitHub und legt sie unter den eingetragenen Namen ins Root. Es lädt nur fehlende Dateien. Was schon im Root liegt, etwa ein eigenes `bootaa64.efi` oder GRUB, ersetzt es nie. Zum Aktualisieren die alte Datei vorher löschen.
 
 ## Syslog
 

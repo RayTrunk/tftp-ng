@@ -151,13 +151,9 @@ fn ipxe_section(app: &mut GuiApp, ui: &mut Ui) {
                 );
             ui.horizontal(|ui| {
                 let busy = app.download_rx.is_some();
-                let label = if missing.is_empty() {
-                    crate::tr!("Neu herunterladen", "Download again")
-                } else {
-                    crate::tr!("Herunterladen", "Download")
-                };
+                let label = crate::tr!("Herunterladen", "Download");
                 let resp = ui
-                    .add_enabled(!busy && !plan.is_empty(), egui::Button::new(label))
+                    .add_enabled(!busy && !missing.is_empty(), egui::Button::new(label))
                     .on_hover_text(sources);
                 if resp.clicked() {
                     app.start_ipxe_download(root.clone(), plan.clone());
@@ -169,14 +165,17 @@ fn ipxe_section(app: &mut GuiApp, ui: &mut Ui) {
             if missing.is_empty() {
                 hint(
                     ui,
-                    crate::tr!("Alle Dateien liegen im Root.", "All files are in the root."),
+                    crate::tr!(
+                        "Alle Dateien liegen im Root. Vorhandene Dateien ersetzt tftp-NG nie; zum Aktualisieren erst löschen.",
+                        "All files are in the root. tftp-NG never replaces existing files; delete one first to update it."
+                    ),
                 );
             } else {
                 hint(
                     ui,
                     crate::trf!(
-                        "Fehlt im Root: {}",
-                        "Missing in the root: {}",
+                        "Fehlt im Root: {}. Vorhandene Dateien bleiben unverändert.",
+                        "Missing in the root: {}. Existing files stay untouched.",
                         missing.join(", ")
                     ),
                 );

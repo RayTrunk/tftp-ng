@@ -63,7 +63,8 @@ pub struct Cli {
     #[arg(long)]
     pub list_interfaces: bool,
 
-    /// iPXE-Bootdateien und wimboot von ipxe.org/GitHub ins Root laden und beenden.
+    /// Fehlende iPXE-Bootdateien und wimboot von ipxe.org/GitHub ins Root laden und beenden.
+    /// Vorhandene Dateien bleiben unverändert.
     #[arg(long)]
     pub download_ipxe: bool,
 
@@ -217,7 +218,7 @@ fn localize(cmd: Command, lang: Lang) -> Command {
         ),
         (
             "download_ipxe",
-            "Download the iPXE boot files and wimboot from ipxe.org/GitHub into the root and exit.",
+            "Download missing iPXE boot files and wimboot from ipxe.org/GitHub into the root and exit. Existing files are kept.",
             None,
         ),
         (

@@ -50,7 +50,7 @@ tftp-ng --headless -p pxe-install -i 192.168.10.1 -r /srv/tftp --auto-shutdown 6
 tftp-ng --probe                           # self-test; exit code 0 = OK, 1 = warnings, 2 = errors
 tftp-ng --list-profiles                   # list profiles (creates tftp-ng.toml if missing)
 tftp-ng --list-interfaces                 # the system's IPv4 interfaces
-tftp-ng --download-ipxe                   # iPXE boot files and wimboot into the root (ipxe.org/GitHub)
+tftp-ng --download-ipxe                   # missing iPXE boot files and wimboot into the root (ipxe.org/GitHub)
 tftp-ng --lang de                         # language for this session: auto, de or en
 ```
 

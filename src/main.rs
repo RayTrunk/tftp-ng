@@ -94,9 +94,13 @@ fn run() -> Result<ExitCode> {
         let mut failed = false;
         for (name, res) in tftp_ng::fetch::download_all(&root, &plan) {
             match res {
-                Ok((_, size)) => {
+                Ok(tftp_ng::fetch::Fetched::Written { size, .. }) => {
                     println!("  OK      {name} ({})", tftp_ng::servers::human_bytes(size))
                 }
+                Ok(tftp_ng::fetch::Fetched::Kept(_)) => println!(
+                    "  {} {name}",
+                    tftp_ng::tr!("VORHANDEN, nicht ersetzt:", "EXISTS, not replaced:")
+                ),
                 Err(e) => {
                     failed = true;
                     println!("  {} {name}: {e:#}", tftp_ng::tr!("FEHLER", "ERROR"));
