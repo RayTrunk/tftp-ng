@@ -30,7 +30,22 @@ pub struct Config {
     pub active_profile: String,
     /// Darstellung der GUI (im Headless-Betrieb ohne Wirkung).
     pub ui: UiConfig,
+    /// Stand der mitgelieferten Profile, den diese Datei schon kennt. Fehlt der Eintrag
+    /// (ältere Datei), gilt 1; neuere Standardprofile werden dann einmalig nachgetragen.
+    #[serde(default = "first_profile_set")]
+    pub profile_set: u32,
     pub profiles: BTreeMap<String, Profile>,
+}
+
+/// Aktueller Stand der mitgelieferten Profile.
+pub const PROFILE_SET: u32 = 2;
+
+/// Mit welchem Stand ein Standardprofil dazukam. Stand 1: `default`, `pxe-install`,
+/// `voip-provisioning`, `router-recovery`.
+const ADDED_PROFILES: [(u32, &str); 1] = [(2, "syslog-collector")];
+
+fn first_profile_set() -> u32 {
+    1
 }
 
 /// Farbdesign der GUI. Die Farben der Quill-Designs stammen aus dem Editor Quillpad.
@@ -470,6 +485,7 @@ impl Default for Config {
             language: crate::i18n::Language::Auto,
             active_profile: DEFAULT_PROFILE.to_string(),
             ui: UiConfig::default(),
+            profile_set: PROFILE_SET,
             profiles,
         }
     }
@@ -495,6 +511,8 @@ pub struct LoadedConfig {
     pub path: PathBuf,
     /// `true`, wenn die Datei beim Laden neu angelegt wurde.
     pub created: bool,
+    /// Standardprofile, die beim Laden nachgetragen wurden.
+    pub added_profiles: Vec<String>,
 }
 
 impl LoadedConfig {
@@ -511,11 +529,20 @@ impl Config {
     /// Lädt die Datei oder legt sie mit Defaults an, falls sie nicht existiert.
     pub fn load_or_create(path: &Path) -> Result<LoadedConfig> {
         if path.exists() {
-            let config = Self::load(path)?;
+            let mut config = Self::load(path)?;
+            let before = config.profile_set;
+            let added_profiles = config.add_new_builtin_profiles();
+            if config.profile_set != before {
+                // Nicht schreibbar (z. B. schreibgeschützter Stick): nur für diese Sitzung.
+                if let Err(e) = config.save(path) {
+                    tracing::warn!(target: "core", "{e:#}");
+                }
+            }
             return Ok(LoadedConfig {
                 config,
                 path: path.to_path_buf(),
                 created: false,
+                added_profiles,
             });
         }
         let config = Config::default();
@@ -524,7 +551,30 @@ impl Config {
             config,
             path: path.to_path_buf(),
             created: true,
+            added_profiles: Vec::new(),
         })
+    }
+
+    /// Trägt Standardprofile nach, die nach dem Stand dieser Datei dazugekommen sind, und hebt
+    /// den Stand an. Gibt es schon ein Profil dieses Namens, bleibt es unverändert. Ein später
+    /// gelöschtes Standardprofil kommt nicht wieder, weil der Stand dann schon aktuell ist.
+    pub fn add_new_builtin_profiles(&mut self) -> Vec<String> {
+        if self.profile_set >= PROFILE_SET {
+            return Vec::new();
+        }
+        let mut defaults = Config::default().profiles;
+        let mut added = Vec::new();
+        for (set, name) in ADDED_PROFILES {
+            if set > self.profile_set
+                && !self.profiles.contains_key(name)
+                && let Some(p) = defaults.remove(name)
+            {
+                self.profiles.insert(name.to_string(), p);
+                added.push(name.to_string());
+            }
+        }
+        self.profile_set = PROFILE_SET;
+        added
     }
 
     pub fn load(path: &Path) -> Result<Self> {
@@ -807,6 +857,35 @@ fn resolve(base: &Path, path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_builtin_profiles_are_added_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tftp-ng.toml");
+        // Datei im Stand 1: ohne profile_set und ohne syslog-collector.
+        let mut old = Config::default();
+        old.profiles.remove("syslog-collector");
+        let text = toml::to_string_pretty(&old).unwrap().replace(
+            "profile_set = 2
+",
+            "",
+        );
+        assert!(!text.contains("profile_set"));
+        fs::write(&path, text).unwrap();
+
+        let loaded = Config::load_or_create(&path).unwrap();
+        assert_eq!(loaded.added_profiles, ["syslog-collector"]);
+        assert!(loaded.config.profiles.contains_key("syslog-collector"));
+        assert_eq!(Config::load(&path).unwrap().profile_set, PROFILE_SET);
+
+        // Gelöscht und gespeichert: kommt beim nächsten Laden nicht wieder.
+        let mut cfg = loaded.config;
+        cfg.profiles.remove("syslog-collector");
+        cfg.save(&path).unwrap();
+        let again = Config::load_or_create(&path).unwrap();
+        assert!(again.added_profiles.is_empty());
+        assert!(!again.config.profiles.contains_key("syslog-collector"));
+    }
 
     #[test]
     fn builtin_descriptions_follow_the_language() {

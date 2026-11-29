@@ -121,6 +121,12 @@ fn run() -> Result<ExitCode> {
         cli.verbose,
     )?;
     info!(target: "core", "{DISPLAY_NAME} {VERSION} – {} – {}", tftp_ng::COPYRIGHT, tftp_ng::LICENSE);
+    for name in &loaded.added_profiles {
+        info!(target: "core", "{}", tftp_ng::trf!(
+            "Neues Standardprofil nachgetragen: {name}",
+            "New default profile added: {name}"
+        ));
+    }
     if loaded.created {
         info!(target: "core", "{}", tftp_ng::trf!(
             "Standardkonfiguration angelegt: {}",
