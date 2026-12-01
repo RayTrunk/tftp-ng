@@ -37,7 +37,8 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                 egui::TextEdit::singleline(&mut app.help_search)
                     .hint_text(tr!("Hilfe durchsuchen", "Search help"))
                     .desired_width(f32::INFINITY),
-            );
+            )
+            .accessible_name(tr!("Hilfe durchsuchen", "Search help"));
             ui.add_space(6.0);
             egui::ScrollArea::vertical()
                 .id_salt("help-toc")

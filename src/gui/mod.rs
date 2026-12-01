@@ -547,7 +547,9 @@ impl GuiApp {
                         ui.selectable_value(&mut self.selected, name.clone(), name.as_str())
                             .on_hover_text(p.display_description());
                     }
-                });
+                })
+                .response
+                .accessible_name(crate::tr!("Profil", "Profile"));
             if self.selected != before {
                 self.rename_buf = self.selected.clone();
             }
@@ -595,7 +597,9 @@ impl GuiApp {
                             format!("{} ({})", i.addr, i.name),
                         );
                     }
-                });
+                })
+                .response
+                .accessible_name("Interface");
             if chosen != current {
                 self.profile_mut().interface = chosen;
             }
@@ -613,7 +617,7 @@ impl GuiApp {
             ui.label("Root");
             let base = self.base_dir();
             let mut root = self.profile().root_dir.clone();
-            if widgets::path_field(ui, "root", &mut root, 360.0) {
+            if widgets::path_field(ui, "root", "Root", &mut root, 360.0) {
                 self.profile_mut().root_dir = root;
             }
             if ui
@@ -661,7 +665,9 @@ impl GuiApp {
                     for m in SHUTDOWN_CHOICES {
                         ui.selectable_value(&mut minutes, m, label(m));
                     }
-                });
+                })
+                .response
+                .accessible_name(crate::tr!("Auto-Stopp", "Auto-stop"));
             if minutes != self.profile().auto_shutdown_minutes {
                 self.profile_mut().auto_shutdown_minutes = minutes;
                 if self.sup.is_running() {
@@ -677,12 +683,17 @@ impl GuiApp {
             ui.label(RichText::new(crate::tr!("Profil verwalten", "Manage profile")).strong());
             ui.horizontal(|ui| {
                 ui.label("Name");
-                widgets::text_field(ui, &mut self.rename_buf, 160.0);
+                widgets::text_field(ui, "Name", &mut self.rename_buf, 160.0);
             });
             let mut desc = self.profile().display_description().to_string();
             ui.horizontal(|ui| {
                 ui.label(crate::tr!("Beschreibung", "Description"));
-                if widgets::text_field(ui, &mut desc, 200.0) {
+                if widgets::text_field(
+                    ui,
+                    crate::tr!("Beschreibung", "Description"),
+                    &mut desc,
+                    200.0,
+                ) {
                     self.profile_mut().description = desc;
                 }
             });

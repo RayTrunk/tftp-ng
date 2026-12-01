@@ -83,8 +83,17 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                 });
                 ui.add_enabled_ui(full, |ui| {
                     ui.horizontal(|ui| {
-                        widgets::ip_field(ui, "pool-start", &mut d.pool_start);
-                        ui.add(DragValue::new(&mut d.pool_size).range(1..=65000));
+                        widgets::ip_field(
+                            ui,
+                            "pool-start",
+                            crate::tr!("Pool-Start", "Pool start"),
+                            &mut d.pool_start,
+                        );
+                        widgets::number(
+                            ui,
+                            crate::tr!("Pool-Anzahl", "Pool size"),
+                            DragValue::new(&mut d.pool_size).range(1..=65000),
+                        );
                         let end = u32::from(d.pool_start)
                             .saturating_add(u32::from(d.pool_size).saturating_sub(1));
                         ui.label(
@@ -101,17 +110,35 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.add_enabled_ui(full, |ui| {
                     ui.label(crate::tr!("Subnetzmaske", "Subnet mask"))
                 });
-                ui.add_enabled_ui(full, |ui| widgets::ip_field(ui, "mask", &mut d.subnet_mask));
+                ui.add_enabled_ui(full, |ui| {
+                    widgets::ip_field(
+                        ui,
+                        "mask",
+                        crate::tr!("Subnetzmaske", "Subnet mask"),
+                        &mut d.subnet_mask,
+                    )
+                });
                 ui.end_row();
                 ui.add_enabled_ui(full, |ui| ui.label("Gateway"));
-                ui.add_enabled_ui(full, |ui| widgets::opt_ip_field(ui, "gw", &mut d.gateway));
+                ui.add_enabled_ui(full, |ui| {
+                    widgets::opt_ip_field(ui, "gw", "Gateway", &mut d.gateway)
+                });
                 ui.end_row();
                 ui.add_enabled_ui(full, |ui| ui.label(crate::tr!("DNS-Server", "DNS servers")));
-                ui.add_enabled_ui(full, |ui| widgets::ip_list_field(ui, "dns", &mut d.dns));
+                ui.add_enabled_ui(full, |ui| {
+                    widgets::ip_list_field(
+                        ui,
+                        "dns",
+                        crate::tr!("DNS-Server", "DNS servers"),
+                        &mut d.dns,
+                    )
+                });
                 ui.end_row();
                 ui.add_enabled_ui(full, |ui| ui.label(crate::tr!("Lease-Dauer", "Lease time")));
                 ui.add_enabled_ui(full, |ui| {
-                    ui.add(
+                    widgets::number(
+                        ui,
+                        crate::tr!("Lease-Dauer in Sekunden", "Lease time in seconds"),
                         DragValue::new(&mut d.lease_secs)
                             .range(60..=604_800)
                             .suffix(" s"),
@@ -120,7 +147,12 @@ fn network_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.end_row();
                 ui.label(crate::tr!("Next-Server (Opt. 66)", "Next server (opt. 66)"));
                 ui.horizontal(|ui| {
-                    widgets::opt_ip_field(ui, "next-server", &mut d.next_server);
+                    widgets::opt_ip_field(
+                        ui,
+                        "next-server",
+                        crate::tr!("Next-Server (Option 66)", "Next server (option 66)"),
+                        &mut d.next_server,
+                    );
                     hint(ui, crate::trf!("leer = {server_ip}", "empty = {server_ip}"));
                 });
                 ui.end_row();
@@ -207,7 +239,7 @@ fn boot_section(app: &mut GuiApp, ui: &mut Ui) {
                 .show(ui, |ui| {
                     let row = |ui: &mut Ui, label: &str, tip: &str, v: &mut String| {
                         ui.label(label).on_hover_text(tip);
-                        widgets::text_field(ui, v, 220.0);
+                        widgets::text_field(ui, label, v, 220.0);
                         ui.end_row();
                     };
                     row(

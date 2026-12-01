@@ -28,7 +28,8 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             egui::TextEdit::singleline(&mut app.log_search)
                 .hint_text(crate::tr!("Volltext", "Full text"))
                 .desired_width(200.0),
-        );
+        )
+        .accessible_name(crate::tr!("Suche im Live-Log", "Search live log"));
         ui.checkbox(&mut app.log_follow, crate::tr!("Mitlaufen", "Follow"));
         if ui.button(crate::tr!("Leeren", "Clear")).clicked() {
             app.logs.clear();

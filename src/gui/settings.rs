@@ -41,7 +41,9 @@ fn appearance(app: &mut GuiApp, ui: &mut Ui) {
                             for t in ThemeId::ALL {
                                 ui.selectable_value(&mut theme_id, t, t.label());
                             }
-                        });
+                        })
+                        .response
+                        .accessible_name(tr!("Design", "Theme"));
                     ui.end_row();
 
                     ui.label(tr!("Zoom", "Zoom"));
@@ -57,7 +59,8 @@ fn appearance(app: &mut GuiApp, ui: &mut Ui) {
                                         .ok()
                                         .map(|v| v / 100.0)
                                 }),
-                        );
+                        )
+                        .accessible_name("Zoom");
                         if ui.small_button(tr!("Zurücksetzen", "Reset")).clicked() {
                             zoom = 1.0;
                         }
@@ -72,7 +75,9 @@ fn appearance(app: &mut GuiApp, ui: &mut Ui) {
                             for l in Language::ALL {
                                 ui.selectable_value(&mut language, l, l.label());
                             }
-                        });
+                        })
+                        .response
+                        .accessible_name(tr!("Sprache", "Language"));
                     ui.end_row();
                 });
 

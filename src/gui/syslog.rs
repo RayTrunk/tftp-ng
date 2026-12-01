@@ -32,7 +32,11 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                 crate::tr!("Syslog-Server aktiv", "Syslog server enabled"),
             );
             ui.label(crate::tr!("UDP-Port", "UDP port"));
-            ui.add(DragValue::new(&mut p.port).range(1..=65535));
+            widgets::number(
+                ui,
+                crate::tr!("Syslog UDP-Port", "Syslog UDP port"),
+                DragValue::new(&mut p.port).range(1..=65535),
+            );
             if p.port == 514 && cfg!(unix) {
                 hint(
                     ui,
@@ -44,7 +48,13 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             }
             ui.separator();
             ui.label(crate::tr!("Mitschnitt in Datei", "Record to file"));
-            widgets::opt_path_field(ui, "syslog-file", &mut p.save_file, 220.0);
+            widgets::opt_path_field(
+                ui,
+                "syslog-file",
+                crate::tr!("Mitschnitt in Datei", "Capture to file"),
+                &mut p.save_file,
+                220.0,
+            );
         });
     }
     ui.horizontal_wrapped(|ui| {
@@ -77,13 +87,18 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                 .hint_text("IP")
                 .desired_width(110.0)
                 .font(egui::TextStyle::Monospace),
-        );
+        )
+        .accessible_name(crate::tr!("Quelle (IP)", "Source (IP)"));
         ui.label(crate::tr!("Suche", "Search"));
         ui.add(
             egui::TextEdit::singleline(&mut app.syslog_search)
                 .hint_text(crate::tr!("Volltext", "Full text"))
                 .desired_width(200.0),
-        );
+        )
+        .accessible_name(crate::tr!(
+            "Suche in Syslog-Meldungen",
+            "Search syslog messages"
+        ));
         ui.checkbox(&mut app.syslog_follow, crate::tr!("Mitlaufen", "Follow"));
         if ui.button(crate::tr!("Leeren", "Clear")).clicked() {
             app.syslog.clear();

@@ -28,6 +28,7 @@ pub fn dot(ui: &mut Ui, color: egui::Color32, filled: bool) -> egui::Response {
 pub fn parsed_field<T>(
     ui: &mut Ui,
     id_salt: impl Hash + Debug,
+    name: &str,
     value: &mut T,
     width: f32,
     parse: impl Fn(&str) -> Option<T>,
@@ -44,7 +45,7 @@ pub fn parsed_field<T>(
     if !valid {
         edit = edit.text_color(theme::p().red);
     }
-    let resp = ui.add(edit);
+    let resp = ui.add(edit).accessible_name(name);
     let mut changed = false;
     if resp.changed()
         && let Some(v) = parse(&text)
@@ -59,10 +60,11 @@ pub fn parsed_field<T>(
     changed
 }
 
-pub fn ip_field(ui: &mut Ui, id: impl Hash + Debug, v: &mut Ipv4Addr) -> bool {
+pub fn ip_field(ui: &mut Ui, id: impl Hash + Debug, name: &str, v: &mut Ipv4Addr) -> bool {
     parsed_field(
         ui,
         id,
+        name,
         v,
         120.0,
         |s| s.trim().parse().ok(),
@@ -71,10 +73,16 @@ pub fn ip_field(ui: &mut Ui, id: impl Hash + Debug, v: &mut Ipv4Addr) -> bool {
 }
 
 /// Leeres Feld = `None`.
-pub fn opt_ip_field(ui: &mut Ui, id: impl Hash + Debug, v: &mut Option<Ipv4Addr>) -> bool {
+pub fn opt_ip_field(
+    ui: &mut Ui,
+    id: impl Hash + Debug,
+    name: &str,
+    v: &mut Option<Ipv4Addr>,
+) -> bool {
     parsed_field(
         ui,
         id,
+        name,
         v,
         120.0,
         |s| {
@@ -90,10 +98,16 @@ pub fn opt_ip_field(ui: &mut Ui, id: impl Hash + Debug, v: &mut Option<Ipv4Addr>
 }
 
 /// Komma- oder leerzeichengetrennte IPv4-Liste.
-pub fn ip_list_field(ui: &mut Ui, id: impl Hash + Debug, v: &mut Vec<Ipv4Addr>) -> bool {
+pub fn ip_list_field(
+    ui: &mut Ui,
+    id: impl Hash + Debug,
+    name: &str,
+    v: &mut Vec<Ipv4Addr>,
+) -> bool {
     parsed_field(
         ui,
         id,
+        name,
         v,
         220.0,
         |s| {
@@ -111,10 +125,17 @@ pub fn ip_list_field(ui: &mut Ui, id: impl Hash + Debug, v: &mut Vec<Ipv4Addr>) 
     )
 }
 
-pub fn path_field(ui: &mut Ui, id: impl Hash + Debug, v: &mut PathBuf, width: f32) -> bool {
+pub fn path_field(
+    ui: &mut Ui,
+    id: impl Hash + Debug,
+    name: &str,
+    v: &mut PathBuf,
+    width: f32,
+) -> bool {
     parsed_field(
         ui,
         id,
+        name,
         v,
         width,
         |s| (!s.trim().is_empty()).then(|| PathBuf::from(s.trim())),
@@ -125,12 +146,14 @@ pub fn path_field(ui: &mut Ui, id: impl Hash + Debug, v: &mut PathBuf, width: f3
 pub fn opt_path_field(
     ui: &mut Ui,
     id: impl Hash + Debug,
+    name: &str,
     v: &mut Option<PathBuf>,
     width: f32,
 ) -> bool {
     parsed_field(
         ui,
         id,
+        name,
         v,
         width,
         |s| Some((!s.trim().is_empty()).then(|| PathBuf::from(s.trim()))),
@@ -142,12 +165,13 @@ pub fn opt_path_field(
     )
 }
 
-pub fn text_field(ui: &mut Ui, v: &mut String, width: f32) -> bool {
+pub fn text_field(ui: &mut Ui, name: &str, v: &mut String, width: f32) -> bool {
     ui.add(
         TextEdit::singleline(v)
             .desired_width(width)
             .font(TextStyle::Monospace),
     )
+    .accessible_name(name)
     .changed()
 }
 
@@ -172,6 +196,35 @@ pub fn hint(ui: &mut Ui, text: impl Into<String>) {
 
 pub fn mono(text: impl Into<String>) -> RichText {
     RichText::new(text).monospace()
+}
+
+/// Zahlenfeld (egui-`DragValue`), das wie ein Eingabefeld aussieht: dunkler Feldgrund und
+/// Rahmen statt der Button-Fläche. Sonst ist nicht erkennbar, dass man hier tippen kann.
+pub fn number(ui: &mut Ui, name: &str, value: egui::DragValue<'_>) -> egui::Response {
+    ui.scope(|ui| {
+        let c = theme::p();
+        let w = &mut ui.visuals_mut().widgets;
+        for v in [&mut w.inactive, &mut w.hovered] {
+            v.weak_bg_fill = c.bg_deep;
+            v.bg_fill = c.bg_deep;
+        }
+        w.inactive.bg_stroke = egui::Stroke::new(1.0, c.border);
+        w.hovered.bg_stroke = egui::Stroke::new(1.0, c.accent);
+        ui.add(value)
+            .on_hover_text(crate::tr!(
+                "Klicken und Wert eintippen – oder ziehen, um ihn zu ändern",
+                "Click and type a value – or drag to change it"
+            ))
+            .accessible_name(name)
+    })
+    .inner
+}
+
+/// Pfad, der in einer Zeile höchstens den verbleibenden Platz belegt: zu lange Pfade werden
+/// mit „…“ gekürzt, der volle Pfad steht im Tooltip.
+pub fn path_label(ui: &mut Ui, text: RichText, full: &str) -> egui::Response {
+    ui.add(egui::Label::new(text).truncate())
+        .on_hover_text(full)
 }
 
 pub fn fmt_time(t: SystemTime) -> String {

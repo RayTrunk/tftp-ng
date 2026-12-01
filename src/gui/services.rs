@@ -24,6 +24,9 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
         .id_salt("svc-settings")
         .max_height(settings_height)
         .auto_shrink([false, true])
+        // Sonst erscheint der Balken erst beim Überfahren, und abgeschnittene Einstellungen
+        // (z. B. der HTTP-Server unter dem TFTP-Block) sehen wie das Ende der Seite aus.
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
         .show(ui, |ui| {
             ui.columns(2, |cols| {
                 tftp_section(app, &mut cols[0]);
@@ -47,10 +50,15 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
                 ui.label(crate::tr!("Aktiv", "Enabled"));
-                ui.checkbox(&mut p.tftp.enabled, "");
+                ui.checkbox(&mut p.tftp.enabled, "")
+                    .accessible_name(crate::tr!("TFTP-Server aktiv", "TFTP server enabled"));
                 ui.end_row();
                 ui.label(crate::tr!("UDP-Port", "UDP port"));
-                ui.add(DragValue::new(&mut p.tftp.port).range(1..=65535));
+                widgets::number(
+                    ui,
+                    crate::tr!("TFTP UDP-Port", "TFTP UDP port"),
+                    DragValue::new(&mut p.tftp.port).range(1..=65535),
+                );
                 ui.end_row();
                 ui.label(crate::tr!("Schreiben (WRQ)", "Write (WRQ)"));
                 ui.horizontal(|ui| {
@@ -77,7 +85,9 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                 });
                 ui.end_row();
                 ui.label("max. blksize");
-                ui.add(
+                widgets::number(
+                    ui,
+                    "max. blksize",
                     DragValue::new(&mut p.tftp.max_blksize)
                         .range(MIN_BLKSIZE..=MAX_BLKSIZE)
                         .speed(8),
@@ -85,7 +95,11 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.end_row();
                 ui.label("max. windowsize");
                 ui.horizontal(|ui| {
-                    ui.add(DragValue::new(&mut p.tftp.max_windowsize).range(1..=1024));
+                    widgets::number(
+                        ui,
+                        "max. windowsize",
+                        DragValue::new(&mut p.tftp.max_windowsize).range(1..=1024),
+                    );
                     hint(
                         ui,
                         crate::tr!(
@@ -97,12 +111,16 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.end_row();
                 ui.label("Timeout / Retries");
                 ui.horizontal(|ui| {
-                    ui.add(
+                    widgets::number(
+                        ui,
+                        crate::tr!("Timeout in Sekunden", "Timeout in seconds"),
                         DragValue::new(&mut p.tftp.timeout_secs)
                             .range(1..=255)
                             .suffix(" s"),
                     );
-                    ui.add(
+                    widgets::number(
+                        ui,
+                        crate::tr!("Wiederholungen", "Retries"),
                         DragValue::new(&mut p.tftp.retries)
                             .range(0..=20)
                             .suffix("×"),
@@ -111,7 +129,13 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                 ui.end_row();
                 ui.label(crate::tr!("Upload-Verzeichnis", "Upload directory"));
                 ui.horizontal(|ui| {
-                    widgets::path_field(ui, "upload-dir", &mut p.upload_dir, 140.0);
+                    widgets::path_field(
+                        ui,
+                        "upload-dir",
+                        crate::tr!("Upload-Verzeichnis", "Upload directory"),
+                        &mut p.upload_dir,
+                        140.0,
+                    );
                     ui.checkbox(
                         &mut p.allow_overwrite,
                         crate::tr!("überschreiben", "overwrite"),
@@ -146,10 +170,11 @@ fn http_section(app: &mut GuiApp, ui: &mut Ui) {
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
                 ui.label(crate::tr!("Aktiv", "Enabled"));
-                ui.checkbox(&mut p.http.enabled, "");
+                ui.checkbox(&mut p.http.enabled, "")
+                    .accessible_name(crate::tr!("HTTP-Server aktiv", "HTTP server enabled"));
                 ui.end_row();
                 ui.label(crate::tr!("TCP-Port", "TCP port"));
-                ui.add(DragValue::new(&mut p.http.port).range(1..=65535));
+                widgets::number(ui, crate::tr!("HTTP-Port", "HTTP port"), DragValue::new(&mut p.http.port).range(1..=65535));
                 ui.end_row();
                 ui.label("Upload (PUT/POST)");
                 ui.checkbox(&mut p.http.allow_upload, crate::tr!("erlauben (nur ins Upload-Jail)", "allow (only into the upload jail)"));
@@ -167,13 +192,18 @@ fn http_section(app: &mut GuiApp, ui: &mut Ui) {
                         .hint_text(r"\\server\win11")
                         .desired_width(220.0),
                 )
+                .accessible_name(crate::tr!("Windows-Freigabe", "Windows share"))
                 .on_hover_text(crate::tr!(
                     "SMB-Freigabe mit dem entpackten Inhalt der Windows-ISO. Gesetzt: Der Windows-Eintrag im Bootmenü verbindet sich damit und startet setup.exe von dort. Leer: Windows PE startet, Setup findet aber keine Installationsdateien.",
                     "SMB share with the extracted contents of the Windows ISO. Set: the Windows entry in the boot menu connects to it and starts setup.exe from there. Empty: Windows PE starts, but setup finds no installation files."
                 ));
                 ui.end_row();
                 ui.label(crate::tr!("Eigenes Root", "Custom root"));
-                widgets::opt_path_field(ui, "http-root", &mut p.http.root_dir, 220.0);
+                widgets::opt_path_field(
+                    ui,
+                    "http-root",
+                    crate::tr!("Eigenes HTTP-Root", "Own HTTP root"),
+                    &mut p.http.root_dir, 220.0);
                 ui.end_row();
             });
             hint(
@@ -214,7 +244,8 @@ fn iso_section(app: &mut GuiApp, ui: &mut Ui) {
                         .map(|s| s.to_string_lossy().to_lowercase())
                         .unwrap_or_default();
                     ui.label(mono(format!("/iso/{name}/")).color(theme::p().accent));
-                    ui.label(mono(iso.display().to_string()).color(theme::p().muted));
+                    let full = iso.display().to_string();
+                    widgets::path_label(ui, mono(full.clone()).color(theme::p().muted), &full);
                 });
             }
             if let Some(i) = remove {
@@ -232,7 +263,8 @@ fn iso_section(app: &mut GuiApp, ui: &mut Ui) {
                         .hint_text(crate::tr!("Pfad zur .iso", "Path to .iso"))
                         .desired_width(220.0)
                         .font(egui::TextStyle::Monospace),
-                );
+                )
+                .accessible_name(crate::tr!("Pfad zur .iso", "Path to .iso"));
                 if ui.small_button("…").clicked()
                     && let Some(f) = rfd::FileDialog::new()
                         .add_filter(crate::tr!("ISO-Image", "ISO image"), &["iso"])
@@ -302,8 +334,19 @@ fn template_section(app: &mut GuiApp, ui: &mut Ui) {
             {
                 for (i, rule) in p.templates.rules.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
-                        widgets::text_field(ui, &mut rule.pattern, 140.0);
-                        widgets::path_field(ui, ("tpl", i), &mut rule.template, 210.0);
+                        widgets::text_field(
+                            ui,
+                            crate::tr!("Muster", "Pattern"),
+                            &mut rule.pattern,
+                            140.0,
+                        );
+                        widgets::path_field(
+                            ui,
+                            ("tpl", i),
+                            crate::tr!("Template-Datei", "Template file"),
+                            &mut rule.template,
+                            210.0,
+                        );
                         if ui
                             .small_button("x")
                             .on_hover_text(crate::tr!("Regel entfernen", "Remove rule"))
@@ -319,13 +362,15 @@ fn template_section(app: &mut GuiApp, ui: &mut Ui) {
                             .hint_text("sep*.cnf.xml")
                             .desired_width(140.0)
                             .font(egui::TextStyle::Monospace),
-                    );
+                    )
+                    .accessible_name(crate::tr!("Neues Muster", "New pattern"));
                     ui.add(
                         egui::TextEdit::singleline(&mut tpl)
                             .hint_text("templates/default.xml")
                             .desired_width(210.0)
                             .font(egui::TextStyle::Monospace),
-                    );
+                    )
+                    .accessible_name(crate::tr!("Neue Template-Datei", "New template file"));
                     if ui
                         .add_enabled(
                             !pat.trim().is_empty() && !tpl.trim().is_empty(),

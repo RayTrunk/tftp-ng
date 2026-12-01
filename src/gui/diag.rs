@@ -144,13 +144,18 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
                     "One IP or CIDR network per line (e.g. 192.168.10.0/24). Empty = all clients allowed. Applies to TFTP, HTTP and Syslog (DHCP clients have no IP yet while booting)."
                 ),
             );
-            let resp = ui.add(
-                egui::TextEdit::multiline(&mut buf)
-                    .font(egui::TextStyle::Monospace)
-                    .desired_rows(6)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("192.168.10.0/24\n10.0.0.5"),
-            );
+            let resp = ui
+                .add(
+                    egui::TextEdit::multiline(&mut buf)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_rows(6)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("192.168.10.0/24\n10.0.0.5"),
+                )
+                .accessible_name(crate::tr!(
+                    "Client-Filter: erlaubte IPs und Netze",
+                    "Client filter: allowed IPs and networks"
+                ));
             match parse_whitelist(&buf) {
                 Ok(list) => {
                     if resp.changed() {
