@@ -1,5 +1,5 @@
 {
-    "version": "0.7.1",
+    "version": "0.7.2",
     "description": "Portable successor to tftpd64: TFTP, HTTP, Syslog and DHCP/ProxyDHCP server for PXE boot.",
     "homepage": "https://raytrunk.github.io/tftp-ng/",
     "license": "MIT|Apache-2.0",
@@ -9,8 +9,8 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/RayTrunk/tftp-ng/releases/download/v0.7.1/tftp-ng-windows-x64.zip",
-            "hash": "d899ab450829fca3b3f1cd62d09d17d25f1e4c070be5e884b5b4daaee2e38a5a",
+            "url": "https://github.com/RayTrunk/tftp-ng/releases/download/v0.7.2/tftp-ng-windows-x64.zip",
+            "hash": "97ff583746b7cd6ce02314d1999a6decbee2a60ac66e66b3a6f74339ef134aef",
             "extract_dir": "tftp-ng-windows-x64"
         }
     },
