@@ -332,12 +332,14 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
         );
         return;
     }
+    // Eine MAC-Adresse hat immer 17 Zeichen und soll nie abgeschnitten werden.
+    let mac_width = widgets::mono_width(ui, 17);
     TableBuilder::new(ui)
         .id_salt("dhcp-clients")
         .striped(true)
         .resizable(true)
         .auto_shrink([false, false])
-        .column(Column::exact(130.0))
+        .column(Column::exact(mac_width))
         .column(Column::exact(110.0))
         .column(Column::initial(120.0).clip(true))
         .column(Column::initial(130.0))
@@ -396,7 +398,7 @@ fn clients(app: &mut GuiApp, ui: &mut Ui) {
                     });
                 });
                 row.col(|ui| {
-                    ui.label(mono(c.bootfile.as_deref().unwrap_or("–")).color(theme::p().accent));
+                    ui.label(mono(c.bootfile.as_deref().unwrap_or("–")));
                 });
                 row.col(|ui| {
                     ui.label(mono(&c.last_message));

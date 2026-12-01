@@ -155,7 +155,7 @@ fn run() -> Result<ExitCode> {
         println!(
             "{}",
             tftp_ng::trf!(
-                "\n{DISPLAY_NAME} Self-Check (Profil '{profile_name}')\n",
+                "\n{DISPLAY_NAME} Selbsttest (Profil '{profile_name}')\n",
                 "\n{DISPLAY_NAME} self-check (profile '{profile_name}')\n"
             )
         );

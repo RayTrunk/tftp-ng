@@ -15,11 +15,11 @@ ISO-Mount, Diagnose und Leitplanken:
 
 | Bereich | Funktionen |
 |---|---|
-| **TFTP** | RFC 1350, Option-Negotiation RFC 2347/2348/2349 (`blksize`, `tsize`, `timeout`), RFC 7440 `windowsize`, Read-Only als Standard, Upload-Jail, Path-Traversal-Schutz, netascii |
+| **TFTP** | RFC 1350, Option-Negotiation RFC 2347/2348/2349 (`blksize`, `tsize`, `timeout`), RFC 7440 `windowsize`, standardmäßig nur lesend, Upload-Jail, Path-Traversal-Schutz, netascii |
 | **HTTP** | GET/HEAD mit `Range`, Verzeichnislisten, UEFI-HTTP-Boot, optionaler PUT/POST-Upload ins Jail |
 | **Templates** | Fehlende Gerätedateien (`SEP<MAC>.cnf.xml`, `<MAC>.cfg` …) aus Vorlagen mit Platzhaltern rendern |
 | **ISO-Mount** | `.iso`-Images (ISO9660, Joliet, Rock Ridge, UDF) ohne Entpacken unter `/iso/<name>/` per TFTP und HTTP ausliefern, das ganze Image als `/iso/<name>.iso`; solange kein eigenes `boot.ipxe` vorliegt, erzeugt tftp-NG ein iPXE-Bootmenü für Debian-Live-, Ubuntu-, Arch-, Fedora/RHEL- und Windows-ISOs (siehe [Bootmenü](#bootmenü-für-eingebundene-isos)) |
-| **Syslog** | RFC 3164 & 5424, Filter nach Severity/Quelle/Volltext, Export, Mitschnitt in Datei |
+| **Syslog** | RFC 3164 & 5424, Filter nach Schweregrad, Quelle und Volltext, Export, Mitschnitt in Datei |
 | **DHCP / ProxyDHCP** | Pool, Option 66/67, Architektur-Erkennung (Option 93), iPXE-Chainload-Weiche (Option 77), UEFI-HTTP-Boot (Option 60 `HTTPClient`), PXE-Port 4011 |
 | **Diagnose** | Rogue-DHCP-Scan mit MAC und Hersteller des fremden Servers, Port-Konflikte, TFTP-Loopback-Test, Firewall-Hinweise |
 | **Leitplanken** | Auto-Shutdown-Timer, IP-/CIDR-Whitelist, kein Überschreiben vorhandener Uploads, Full-DHCP läuft bei fremdem DHCP-Server für die Sitzung als ProxyDHCP; lässt sich das nicht prüfen, startet DHCP gar nicht (`rogue_guard`) |

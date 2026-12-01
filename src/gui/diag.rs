@@ -18,6 +18,15 @@ fn level_color(l: Level) -> egui::Color32 {
     }
 }
 
+fn level_mark(l: Level) -> widgets::Mark {
+    match l {
+        Level::Ok => widgets::Mark::Ok,
+        Level::Info => widgets::Mark::Info,
+        Level::Warn => widgets::Mark::Warn,
+        Level::Error => widgets::Mark::Error,
+    }
+}
+
 fn level_label(l: Level) -> &'static str {
     match l {
         Level::Ok => "OK",
@@ -37,25 +46,18 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
 fn self_check(app: &mut GuiApp, ui: &mut Ui) {
     section(
         ui,
-        crate::tr!("Netzwerk-Self-Check", "Network self-check"),
+        crate::tr!("Netzwerk-Selbsttest", "Network self-check"),
         |ui| {
-            hint(
-                ui,
-                crate::tr!(
-                    "Rogue-DHCP-Scan (sendet ein DHCPDISCOVER), Port-Konflikte, TFTP-Loopback-Test und Firewall-Freigaben.",
-                    "Rogue DHCP scan (sends a DHCPDISCOVER), port conflicts, TFTP loopback test and firewall rules."
-                ),
-            );
             ui.horizontal(|ui| {
             let running = app.diag_rx.is_some();
-            if ui.add_enabled(!running, egui::Button::new(RichText::new(crate::tr!("Self-Check starten", "Start self-check")).strong())).clicked() {
+            if ui.add_enabled(!running, egui::Button::new(RichText::new(crate::tr!("Selbsttest starten", "Start self-check")).strong())).clicked() {
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 let profile = app.profile().clone();
                 let own = app.sup.own_ports();
                 let ctx = ui.ctx().clone();
                 app.sup.runtime().spawn(async move {
                     let report = diag::run_probe(&profile, &own).await;
-                    tracing::info!(target: "diag", "{}", crate::trf!("Self-Check abgeschlossen: {} Prüfungen", "Self-check finished: {} checks", report.checks.len()));
+                    tracing::info!(target: "diag", "{}", crate::trf!("Selbsttest abgeschlossen: {} Prüfungen", "Self-check finished: {} checks", report.checks.len()));
                     let _ = tx.send(report);
                     ctx.request_repaint();
                 });
@@ -70,7 +72,62 @@ fn self_check(app: &mut GuiApp, ui: &mut Ui) {
         });
             ui.add_space(6.0);
             let Some(report) = &app.diag_report else {
-                hint(ui, crate::tr!("Noch kein Ergebnis.", "No result yet."));
+                // Vorschau statt leerer Fläche: was der Selbsttest prüfen wird.
+                for (title, detail) in [
+                    (
+                        "Interface",
+                        crate::tr!(
+                            "prüft, ob die eingestellte Adresse auf diesem Rechner vorhanden ist",
+                            "checks that the configured address exists on this machine"
+                        ),
+                    ),
+                    (
+                        crate::tr!("Fremde DHCP-Server", "Foreign DHCP servers"),
+                        crate::tr!(
+                            "sendet ein DHCPDISCOVER und meldet jede Antwort mit MAC und Hersteller",
+                            "sends a DHCPDISCOVER and reports every reply with MAC and vendor"
+                        ),
+                    ),
+                    (
+                        crate::tr!("Portkonflikte", "Port conflicts"),
+                        crate::tr!(
+                            "prüft, ob andere Programme die Ports von TFTP, HTTP, Syslog und DHCP belegen",
+                            "checks whether other programs hold the TFTP, HTTP, Syslog and DHCP ports"
+                        ),
+                    ),
+                    (
+                        crate::tr!("TFTP-Test über Loopback", "TFTP test over loopback"),
+                        crate::tr!(
+                            "überträgt eine Testdatei mit dem eigenen Server",
+                            "transfers a test file through the server itself"
+                        ),
+                    ),
+                    (
+                        crate::tr!("Firewall-Freigaben", "Firewall rules"),
+                        crate::tr!(
+                            "prüft die Freigaben und nennt den passenden Befehl, falls eine fehlt",
+                            "checks the rules and shows the matching command if one is missing"
+                        ),
+                    ),
+                ] {
+                    ui.horizontal_top(|ui| {
+                        widgets::dot(ui, theme::p().muted, false)
+                            .on_hover_text(crate::tr!("noch nicht geprüft", "not checked yet"));
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(title).color(theme::p().muted));
+                            hint(ui, detail);
+                        });
+                    });
+                    ui.add_space(2.0);
+                }
+                ui.add_space(4.0);
+                hint(
+                    ui,
+                    crate::tr!(
+                        "Noch nicht geprüft – „Selbsttest starten“ führt alle Prüfungen aus.",
+                        "Not checked yet – “Start self-check” runs all checks."
+                    ),
+                );
                 return;
             };
             egui::ScrollArea::vertical()
@@ -79,7 +136,7 @@ fn self_check(app: &mut GuiApp, ui: &mut Ui) {
                 .show(ui, |ui| {
                     for c in &report.checks {
                         ui.horizontal_top(|ui| {
-                            widgets::dot(ui, level_color(c.level), true)
+                            widgets::mark(ui, level_mark(c.level))
                                 .on_hover_text(level_label(c.level));
                             ui.vertical(|ui| {
                                 ui.label(
@@ -202,14 +259,13 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
         |ui| {
             let row = |ui: &mut Ui, ok: bool, text: String| {
                 ui.horizontal(|ui| {
-                    widgets::dot(
+                    widgets::mark(
                         ui,
                         if ok {
-                            theme::p().green
+                            widgets::Mark::Ok
                         } else {
-                            theme::p().yellow
+                            widgets::Mark::Warn
                         },
-                        true,
                     );
                     ui.label(text);
                 });
@@ -241,7 +297,7 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
                     )
                     .into()
                 } else {
-                    "TFTP read-only".into()
+                    crate::tr!("TFTP nur lesend", "TFTP read-only").into()
                 },
             );
             row(

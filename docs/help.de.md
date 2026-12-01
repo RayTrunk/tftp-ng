@@ -8,7 +8,7 @@
 4. **Dienste starten** drücken. Im Tab „Dashboard / Live-Log“ erscheinen Anfragen und Transfers sofort.
 5. Änderungen mit **Speichern** dauerhaft in `tftp-ng.toml` übernehmen.
 
-Vor dem ersten Einsatz in einem fremden Netz lohnt sich der Self-Check im Tab „Diagnose & Sicherheit“.
+Vor dem ersten Einsatz in einem fremden Netz lohnt sich der Selbsttest im Tab „Diagnose & Sicherheit“.
 
 ## Profile und Konfigurationsdatei
 
@@ -138,7 +138,7 @@ Der Syslog-Server empfängt Meldungen nach RFC 3164 und RFC 5424, standardmäßi
 
 ## Diagnose und Sicherheit
 
-Der **Self-Check** prüft:
+Der **Selbsttest** prüft:
 
 - Portkonflikte mit anderen Programmen
 - fremde DHCP-Server im Netz, mit MAC und Hersteller
@@ -155,7 +155,7 @@ Der **Auto-Stopp** in der Kopfleiste beendet alle Dienste nach der gewählten Ze
 tftp-ng                         GUI
 tftp-ng --headless              Dienste ohne GUI, bis Strg+C oder Auto-Stopp
 tftp-ng --headless -p pxe-install -i 192.168.10.1 -r /srv/tftp --auto-shutdown 60
-tftp-ng --probe                 Self-Check; Exitcode 0 = OK, 1 = Warnungen, 2 = Fehler
+tftp-ng --probe                 Selbsttest; Exitcode 0 = OK, 1 = Warnungen, 2 = Fehler
 tftp-ng --list-profiles         Profile auflisten
 tftp-ng --list-interfaces       IPv4-Interfaces des Systems
 tftp-ng --download-ipxe         iPXE-Bootdateien und wimboot ins Root laden
@@ -165,7 +165,7 @@ tftp-ng --help                  alle Optionen
 
 ## Fehlerbehebung
 
-- **Port belegt**: Ein anderes Programm (etwa tftpd64 oder ein zweiter DHCP-Server) nutzt den Port. Der Self-Check nennt ihn.
+- **Port belegt**: Ein anderes Programm (etwa tftpd64 oder ein zweiter DHCP-Server) nutzt den Port. Der Selbsttest nennt ihn.
 - **Clients bekommen keine Antwort**: Windows-Firewall prüfen; `--probe` zeigt den `netsh`-Befehl für die Freigabe.
 - **Linux, Ports unter 1024**: Ports 67, 69 und 514 brauchen root oder `sudo setcap 'cap_net_bind_service=+ep' ./tftp-ng`. Syslog kann auch auf 1514 laufen.
 - **Mehrere Netzwerkkarten**: Für DHCP ein bestimmtes Interface wählen, sonst muss tftp-NG die Serveradresse raten.

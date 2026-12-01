@@ -604,7 +604,7 @@ impl GuiApp {
                 self.profile_mut().interface = chosen;
             }
             if ui
-                .small_button(crate::tr!("Neu einlesen", "Refresh"))
+                .button(crate::tr!("Neu einlesen", "Refresh"))
                 .on_hover_text(crate::tr!("Interfaces neu einlesen", "Rescan interfaces"))
                 .clicked()
             {
@@ -621,8 +621,12 @@ impl GuiApp {
                 self.profile_mut().root_dir = root;
             }
             if ui
-                .small_button("…")
+                .button("…")
                 .on_hover_text(crate::tr!("Verzeichnis wählen", "Choose directory"))
+                .accessible_name(crate::tr!(
+                    "Root-Verzeichnis wählen",
+                    "Choose root directory"
+                ))
                 .clicked()
             {
                 let start = self.profile().resolved_root(&base);
@@ -636,7 +640,7 @@ impl GuiApp {
                 }
             }
             if ui
-                .small_button(crate::tr!("Öffnen", "Open"))
+                .button(crate::tr!("Öffnen", "Open"))
                 .on_hover_text(crate::tr!("Im Dateimanager öffnen", "Open in file manager"))
                 .clicked()
             {
@@ -901,25 +905,35 @@ impl eframe::App for GuiApp {
                     .inner_margin(egui::Margin::symmetric(12, 8)),
             )
             .show(ui, |ui| {
-                // Tabs als Reiter: Text, der aktive mit Linie darunter.
+                // Tabs als Reiter: Der aktive hat eine Fläche, fette Schrift und eine kräftige
+                // Linie darunter, damit er auch ohne Farbunterscheidung erkennbar ist.
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     for tab in Tab::ALL {
                         let selected = self.tab == tab;
-                        let text = RichText::new(tab.label()).color(if selected {
+                        let mut text = RichText::new(tab.label()).color(if selected {
                             theme::p().strong
                         } else {
                             theme::p().muted
                         });
-                        let resp = ui.add(Button::new(text).frame(false).min_size(vec2(0.0, 28.0)));
+                        if selected {
+                            text = text.strong();
+                        }
+                        let mut button =
+                            Button::new(text).frame(selected).min_size(vec2(0.0, 28.0));
+                        // `fill` und `stroke` erzwingen bei egui den Rahmen – nur der aktive Reiter bekommt ihn.
+                        if selected {
+                            button = button.fill(theme::p().surface).stroke(egui::Stroke::NONE);
+                        }
+                        let resp = ui.add(button);
                         if selected {
                             let r = resp.rect;
                             ui.painter().line_segment(
                                 [
-                                    r.left_bottom() + vec2(2.0, 3.0),
-                                    r.right_bottom() + vec2(-2.0, 3.0),
+                                    r.left_bottom() + vec2(0.0, 2.0),
+                                    r.right_bottom() + vec2(0.0, 2.0),
                                 ],
-                                egui::Stroke::new(2.0, theme::p().accent),
+                                egui::Stroke::new(3.0, theme::p().accent),
                             );
                         }
                         if resp.clicked() {

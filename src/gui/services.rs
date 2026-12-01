@@ -75,7 +75,7 @@ fn tftp_section(app: &mut GuiApp, ui: &mut Ui) {
                     } else {
                         ui.label(
                             RichText::new(crate::tr!(
-                                "Read-Only (sicherer Standard)",
+                                "Nur lesen (sicherer Standard)",
                                 "Read-only (safe default)"
                             ))
                             .small()
@@ -225,7 +225,7 @@ fn iso_section(app: &mut GuiApp, ui: &mut Ui) {
     section(
         ui,
         crate::tr!(
-            "Virtuelle ISO-Mounts (read-only)",
+            "Virtuelle ISO-Mounts (nur lesend)",
             "Virtual ISO mounts (read-only)"
         ),
         |ui| {
@@ -235,6 +235,7 @@ fn iso_section(app: &mut GuiApp, ui: &mut Ui) {
                     if ui
                         .small_button("x")
                         .on_hover_text(crate::tr!("Entfernen", "Remove"))
+                        .accessible_name(crate::tr!("ISO entfernen", "Remove ISO"))
                         .clicked()
                     {
                         remove = Some(i);
@@ -265,7 +266,11 @@ fn iso_section(app: &mut GuiApp, ui: &mut Ui) {
                         .font(egui::TextStyle::Monospace),
                 )
                 .accessible_name(crate::tr!("Pfad zur .iso", "Path to .iso"));
-                if ui.small_button("…").clicked()
+                if ui
+                    .button("…")
+                    .on_hover_text(crate::tr!("ISO-Datei wählen", "Choose ISO file"))
+                    .accessible_name(crate::tr!("ISO-Datei wählen", "Choose ISO file"))
+                    .clicked()
                     && let Some(f) = rfd::FileDialog::new()
                         .add_filter(crate::tr!("ISO-Image", "ISO image"), &["iso"])
                         .set_directory(&root)
@@ -350,6 +355,7 @@ fn template_section(app: &mut GuiApp, ui: &mut Ui) {
                         if ui
                             .small_button("x")
                             .on_hover_text(crate::tr!("Regel entfernen", "Remove rule"))
+                            .accessible_name(crate::tr!("Regel entfernen", "Remove rule"))
                             .clicked()
                         {
                             remove = Some(i);
@@ -469,14 +475,14 @@ fn transfers(app: &mut GuiApp, ui: &mut Ui) {
                 row.col(|ui| {
                     let (arrow, tip) = match t.direction {
                         Direction::Download => (
-                            "DL",
+                            "↓",
                             crate::tr!(
                                 "Download (Server an Client)",
                                 "Download (server to client)"
                             ),
                         ),
                         Direction::Upload => (
-                            "UL",
+                            "↑",
                             crate::tr!("Upload (Client an Server)", "Upload (client to server)"),
                         ),
                     };

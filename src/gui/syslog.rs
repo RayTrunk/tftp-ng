@@ -58,10 +58,10 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
         });
     }
     ui.horizontal_wrapped(|ui| {
-        ui.label("Severity");
+        ui.label(crate::tr!("Schweregrad", "Severity"));
         for (i, (label, class)) in [
-            ("Error", SeverityClass::Error),
-            ("Warning", SeverityClass::Warning),
+            (crate::tr!("Fehler", "Error"), SeverityClass::Error),
+            (crate::tr!("Warnung", "Warning"), SeverityClass::Warning),
             ("Info", SeverityClass::Info),
         ]
         .into_iter()
@@ -159,16 +159,16 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
         .column(Column::exact(68.0))
         .column(Column::exact(110.0))
         .column(Column::exact(70.0))
-        .column(Column::exact(64.0))
+        .column(Column::exact(92.0))
         .column(Column::initial(120.0).clip(true))
-        .column(Column::initial(110.0).clip(true))
+        .column(Column::initial(160.0).clip(true))
         .column(Column::remainder().clip(true))
         .header(22.0, |mut h| {
             for t in [
                 crate::tr!("Zeit", "Time"),
                 crate::tr!("Quelle", "Source"),
                 "Facility",
-                "Severity",
+                crate::tr!("Schweregrad", "Severity"),
                 "Host",
                 "App",
                 crate::tr!("Meldung", "Message"),
@@ -203,7 +203,7 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                     ui.label(mono(p.hostname.as_deref().unwrap_or("–")));
                 });
                 row.col(|ui| {
-                    ui.label(mono(p.app.as_deref().unwrap_or("–")).color(theme::p().violet));
+                    ui.label(mono(p.app.as_deref().unwrap_or("–")));
                 });
                 row.col(|ui| {
                     ui.add(egui::Label::new(mono(&p.message).color(color)).truncate())

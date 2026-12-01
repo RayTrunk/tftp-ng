@@ -23,6 +23,55 @@ pub fn dot(ui: &mut Ui, color: egui::Color32, filled: bool) -> egui::Response {
     resp
 }
 
+/// Art eines Zustandssymbols.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Ok,
+    Info,
+    Warn,
+    Error,
+}
+
+/// Zustandssymbol, das sich auch ohne Farbsehen unterscheidet: Haken im Kreis (OK), „i“ im
+/// Kreis (Info), Ausrufezeichen im Dreieck (Warnung), Kreuz im Kreis (Fehler).
+pub fn mark(ui: &mut Ui, m: Mark) -> egui::Response {
+    use egui::{Stroke, pos2, vec2};
+    let (rect, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
+    let c = rect.center();
+    let p = theme::p();
+    // Fast schwarz statt Hintergrundfarbe: bleibt auf Gelb und Grün auch in hellen Designs lesbar.
+    let ink = Stroke::new(1.6, egui::Color32::from_rgb(0x14, 0x15, 0x17));
+    let painter = ui.painter();
+    match m {
+        Mark::Ok => {
+            painter.circle_filled(c, 6.5, p.green);
+            painter.line_segment([c + vec2(-3.2, 0.2), c + vec2(-1.0, 2.6)], ink);
+            painter.line_segment([c + vec2(-1.0, 2.6), c + vec2(3.4, -2.4)], ink);
+        }
+        Mark::Info => {
+            painter.circle_filled(c, 6.5, p.accent);
+            painter.line_segment([c + vec2(0.0, -0.6), c + vec2(0.0, 3.4)], ink);
+            painter.circle_filled(c + vec2(0.0, -3.0), 1.0, ink.color);
+        }
+        Mark::Warn => {
+            let pts = vec![
+                pos2(c.x, c.y - 6.5),
+                pos2(c.x + 7.0, c.y + 5.5),
+                pos2(c.x - 7.0, c.y + 5.5),
+            ];
+            painter.add(egui::Shape::convex_polygon(pts, p.yellow, Stroke::NONE));
+            painter.line_segment([c + vec2(0.0, -2.6), c + vec2(0.0, 1.6)], ink);
+            painter.circle_filled(c + vec2(0.0, 3.6), 0.9, ink.color);
+        }
+        Mark::Error => {
+            painter.circle_filled(c, 6.5, p.red);
+            painter.line_segment([c + vec2(-2.8, -2.8), c + vec2(2.8, 2.8)], ink);
+            painter.line_segment([c + vec2(-2.8, 2.8), c + vec2(2.8, -2.8)], ink);
+        }
+    }
+    resp
+}
+
 /// Textfeld für einen Wert, der aus Text geparst wird. Ungültige Eingaben werden rot
 /// dargestellt und nicht übernommen; ohne Fokus zeigt das Feld immer den echten Wert.
 pub fn parsed_field<T>(
@@ -183,19 +232,39 @@ pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).strong().color(theme::p().strong));
-            ui.add_space(4.0);
+            // Etwas größer als die Feldbeschriftungen, damit Abschnitte als Gliederung lesbar sind.
+            let size = ui.style().text_styles[&TextStyle::Body].size + 2.0;
+            ui.label(
+                RichText::new(title)
+                    .strong()
+                    .size(size)
+                    .color(theme::p().strong),
+            );
+            ui.add_space(6.0);
             add(ui)
         })
         .inner
 }
 
 pub fn hint(ui: &mut Ui, text: impl Into<String>) {
-    ui.label(RichText::new(text).small().color(theme::p().muted));
+    // Eigenes, nicht ausgerichtetes Layout: In einem `cross_justify`-Layout setzt egui
+    // umbrechenden Text sonst im Blocksatz, mit unruhig breiten Wortabständen.
+    let text = RichText::new(text).small().color(theme::p().muted);
+    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+        ui.label(text)
+    });
 }
 
 pub fn mono(text: impl Into<String>) -> RichText {
     RichText::new(text).monospace()
+}
+
+/// Breite einer Tabellenspalte für `chars` Zeichen Monospace-Text (inkl. Zellabstand), damit
+/// feste Formate wie MAC-Adressen bei jedem Zoom vollständig hineinpassen.
+pub fn mono_width(ui: &Ui, chars: usize) -> f32 {
+    let font = TextStyle::Monospace.resolve(ui.style());
+    let glyph = ui.ctx().fonts_mut(|f| f.glyph_width(&font, '0'));
+    glyph * chars as f32 + 2.0 * ui.spacing().item_spacing.x + 4.0
 }
 
 /// Zahlenfeld (egui-`DragValue`), das wie ein Eingabefeld aussieht: dunkler Feldgrund und

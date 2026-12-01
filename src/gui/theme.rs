@@ -144,7 +144,7 @@ static PALETTES: [Palette; 10] = [
     quill(
         false,
         [
-            0xEEE8D5, 0xEEE8D5, 0x475B62, 0x657B83, 0xDDD6C1, 0x8C6A00, 0xC9C2AD, 0xE0DCC8,
+            0xEEE8D5, 0xEEE8D5, 0x475B62, 0x576C74, 0xDDD6C1, 0x8C6A00, 0xC9C2AD, 0xE0DCC8,
             0xD9D2BC, 0xFDF6E3,
         ],
         [0x667500, 0xDC322F, 0x8C6A00, 0x6C71C4, 0xCB4B16],
@@ -152,7 +152,7 @@ static PALETTES: [Palette; 10] = [
     quill(
         true,
         [
-            0x073642, 0x073642, 0xA8B5B5, 0x839496, 0x0A3F4C, 0xB58900, 0x1D4F5C, 0x0E4B5A,
+            0x073642, 0x073642, 0xA8B5B5, 0x8B9B9D, 0x0A3F4C, 0xB58900, 0x1D4F5C, 0x0E4B5A,
             0x175A6B, 0x002B36,
         ],
         [0x859900, 0xEC5A55, 0xB58900, 0x8F94E6, 0xE46C34],
@@ -308,6 +308,15 @@ pub fn apply(ctx: &egui::Context, id: ThemeId, zoom: f32) {
         s.spacing.interact_size.y = 24.0;
         // Feste Rollbalken statt eingeblendeter: man sieht, dass ein Bereich weitergeht.
         s.spacing.scroll = egui::style::ScrollStyle::solid();
+        // Kleine Texte (Hinweise, Statusleiste) nur leicht unter Fließtextgröße: egui-Standard
+        // sind 9 pt gegenüber 12.5 pt – zu klein zum Lesen.
+        let body = s
+            .text_styles
+            .get(&egui::TextStyle::Body)
+            .map_or(12.5, |f| f.size);
+        if let Some(small) = s.text_styles.get_mut(&egui::TextStyle::Small) {
+            small.size = body - 1.5;
+        }
         let r = egui::CornerRadius::same(2);
         for w in [
             &mut s.visuals.widgets.noninteractive,
@@ -412,7 +421,12 @@ mod tests {
             assert!(k(c.text, c.bg) >= 4.5, "{id:?}: Text auf Fläche");
             assert!(k(c.text, c.bg_deep) >= 4.5, "{id:?}: Text auf Eingabefeld");
             assert!(k(c.text, c.surface) >= 4.5, "{id:?}: Text auf Knopf");
-            assert!(k(c.muted, c.bg) >= 3.0, "{id:?}: gedämpfter Text");
+            // Gedämpfter Text ist meist klein (Hinweise) – dafür gilt WCAG AA mit 4.5:1,
+            // auf der Fläche wie im Eingabefeld.
+            for (name, bg) in [("Fläche", c.bg), ("Eingabefeld", c.bg_deep)] {
+                let r = k(c.muted, bg);
+                assert!(r >= 4.5, "{id:?}: gedämpfter Text auf {name} nur {r:.2}:1");
+            }
             for (name, col) in [
                 ("accent", c.accent),
                 ("green", c.green),

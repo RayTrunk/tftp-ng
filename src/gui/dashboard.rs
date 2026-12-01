@@ -8,7 +8,6 @@ use eframe::egui::{self, FontId, RichText, Ui};
 use super::widgets::{fmt_time, hint};
 use super::{GuiApp, theme};
 use crate::servers::ServiceKind;
-use crate::shutdown::format_remaining;
 
 pub fn show(app: &mut GuiApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
@@ -66,20 +65,6 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
             ui,
             crate::tr!("Log-Einträge", "Log entries"),
             app.logs.len().to_string(),
-        );
-        stat(
-            ui,
-            crate::tr!("Auto-Stopp", "Auto-stop"),
-            app.sup
-                .remaining()
-                .map(format_remaining)
-                .unwrap_or_else(|| {
-                    if app.sup.is_running() {
-                        crate::tr!("aus", "off").into()
-                    } else {
-                        "–".into()
-                    }
-                }),
         );
     });
     ui.add_space(4.0);
