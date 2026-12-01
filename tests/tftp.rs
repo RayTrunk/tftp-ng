@@ -50,6 +50,7 @@ async fn start(allow_write: bool, filter: ClientFilter, prepare: impl FnOnce(&Pa
         vfs: Arc::new(vfs),
         upload_dir: root.join("uploads"),
         allow_overwrite: false,
+        max_upload: UPLOAD_LIMIT,
         filter,
         state: state.clone(),
     };
@@ -66,6 +67,8 @@ async fn start(allow_write: bool, filter: ClientFilter, prepare: impl FnOnce(&Pa
         token,
     }
 }
+
+const UPLOAD_LIMIT: u64 = 1_000_000;
 
 fn pattern(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i * 7 % 256) as u8).collect()
@@ -250,6 +253,34 @@ async fn wrq_lands_in_upload_jail_and_never_overwrites_root() {
         .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
         .collect();
     assert!(leftovers.is_empty());
+}
+
+#[tokio::test]
+async fn uploads_above_the_limit_are_rejected() {
+    let h = start(true, ClientFilter::default(), |_| {}).await;
+    let payload = pattern(UPLOAD_LIMIT as usize + 1);
+    // Mit tsize: Ablehnung schon vor dem ersten Block.
+    let announced = ClientOptions {
+        tsize: true,
+        ..opts()
+    };
+    match client::upload(h.addr, "big1.bin", &payload, &announced).await {
+        Err(TransferError::Peer { code: 3, .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    // Ohne tsize: Abbruch, sobald die Grenze überschritten ist.
+    match client::upload(h.addr, "big2.bin", &payload, &opts()).await {
+        Err(TransferError::Peer { code: 3, .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let uploads = h.root().join("uploads");
+    assert!(!uploads.join("big1.bin").exists());
+    assert!(!uploads.join("big2.bin").exists());
+    let leftovers = std::fs::read_dir(&uploads)
+        .map(|d| d.filter_map(Result::ok).count())
+        .unwrap_or(0);
+    assert_eq!(leftovers, 0, "keine Reste im Upload-Verzeichnis");
 }
 
 /// UDP-Proxy zwischen Client und Server, der jedes `drop_every`-te Paket verwirft.

@@ -32,12 +32,19 @@ use transfer::{
 /// netascii-Dateien werden zur Umwandlung komplett geladen – daher begrenzt.
 const MAX_NETASCII_SIZE: u64 = 32 * 1024 * 1024;
 
+/// Gleichzeitige Transfers insgesamt bzw. je Client-IP. Ein PXE-Client braucht ein bis zwei;
+/// die Grenzen verhindern, dass ein einzelner Host Sockets und Speicher aufbraucht.
+const MAX_SESSIONS: usize = 256;
+const MAX_SESSIONS_PER_IP: usize = 8;
+
 #[derive(Debug, Clone)]
 pub struct TftpContext {
     pub cfg: TftpConfig,
     pub vfs: Arc<Vfs>,
     pub upload_dir: PathBuf,
     pub allow_overwrite: bool,
+    /// Höchstgröße eines Uploads in Bytes (`u64::MAX` = unbegrenzt).
+    pub max_upload: u64,
     pub filter: ClientFilter,
     pub state: Arc<SharedState>,
 }
@@ -104,6 +111,8 @@ impl TftpServer {
         bind_ip: IpAddr,
         token: &CancellationToken,
     ) {
+        // Gesperrte Hosts bekommen höchstens ein "Access denied", nie eine andere Antwort.
+        let allowed = self.ctx.filter.is_allowed(peer.ip());
         let (req, write) = match Packet::parse(raw) {
             Ok(Packet::Rrq(r)) => (r, false),
             Ok(Packet::Wrq(r)) => (r, true),
@@ -114,6 +123,7 @@ impl TftpServer {
                 ));
                 return;
             }
+            Err(_) if !allowed => return,
             Err(e) => {
                 warn!(target: "tftp", "{}", crate::trf!("Ungültige Anfrage von {peer}: {e}", "Invalid request from {peer}: {e}"));
                 let _ = self
@@ -124,11 +134,11 @@ impl TftpServer {
             }
         };
 
-        if !self.ctx.filter.is_allowed(peer.ip()) {
+        if !allowed {
             warn!(target: "tftp", "{}", crate::trf!(
                 "Anfrage von {peer} abgelehnt (Client-Filter): {}",
                 "Request from {peer} rejected (client filter): {}",
-                req.filename
+                req.filename.escape_debug()
             ));
             let _ = self
                 .socket
@@ -140,9 +150,30 @@ impl TftpServer {
             return;
         }
 
-        // Wiederholte RRQ/WRQ desselben Clients (z. B. OACK verloren) nicht doppelt bedienen.
-        if !lock(&self.active).insert(peer) {
-            debug!(target: "tftp", "{}", crate::trf!("Doppelte Anfrage von {peer} ignoriert", "Duplicate request from {peer} ignored"));
+        // Der Lock darf nicht über ein `await` gehalten werden – erst entscheiden, dann senden.
+        let busy = {
+            let mut active = lock(&self.active);
+            // Wiederholte RRQ/WRQ desselben Clients (z. B. OACK verloren) nicht doppelt bedienen.
+            if active.contains(&peer) {
+                debug!(target: "tftp", "{}", crate::trf!("Doppelte Anfrage von {peer} ignoriert", "Duplicate request from {peer} ignored"));
+                return;
+            }
+            let per_ip = active.iter().filter(|a| a.ip() == peer.ip()).count();
+            let busy = active.len() >= MAX_SESSIONS || per_ip >= MAX_SESSIONS_PER_IP;
+            if !busy {
+                active.insert(peer);
+            }
+            busy
+        };
+        if busy {
+            warn!(target: "tftp", "{}", crate::trf!(
+                "Anfrage von {peer} abgelehnt: zu viele gleichzeitige Transfers",
+                "Request from {peer} rejected: too many concurrent transfers"
+            ));
+            let _ = self
+                .socket
+                .send_to(&encode_error(ErrorCode::Undefined, "Server busy"), peer)
+                .await;
             return;
         }
 
@@ -241,7 +272,7 @@ async fn read_session(
     let content = match ctx.vfs.lookup_file(&req.filename, &client) {
         Ok(c) => c,
         Err(e) => {
-            warn!(target: "tftp", "{}", crate::trf!("RRQ {} von {peer}: {e}", "RRQ {} from {peer}: {e}", req.filename));
+            warn!(target: "tftp", "{}", crate::trf!("RRQ {} von {peer}: {e}", "RRQ {} from {peer}: {e}", req.filename.escape_debug()));
             let _ = sock.send(&vfs_reply(&e)).await;
             return;
         }
@@ -263,7 +294,7 @@ async fn read_session(
             warn!(target: "tftp", "{}", crate::trf!(
                 "RRQ {} von {peer}: Datei nicht lesbar: {e}",
                 "RRQ {} from {peer}: file not readable: {e}",
-                req.filename
+                req.filename.escape_debug()
             ));
             let _ = sock
                 .send(&encode_error(ErrorCode::Undefined, "I/O error"))
@@ -279,7 +310,7 @@ async fn read_session(
         crate::trf!(
             "RRQ {} von {peer} ({}, blksize={}, windowsize={}{})",
             "RRQ {} from {peer} ({}, blksize={}, windowsize={}{})",
-            req.filename,
+            req.filename.escape_debug(),
             human_bytes(len),
             neg.blksize,
             neg.windowsize,
@@ -291,7 +322,7 @@ async fn read_session(
         ServiceKind::Tftp,
         Direction::Download,
         peer,
-        &req.filename,
+        req.filename.escape_debug().to_string(),
         Some(len),
     );
     let params = Params {
@@ -299,6 +330,7 @@ async fn read_session(
         windowsize: neg.windowsize,
         timeout: neg.timeout,
         retries: ctx.cfg.retries,
+        max_bytes: u64::MAX,
     };
     let oack = (!neg.oack.is_empty()).then(|| encode_oack(&neg.oack));
     let started = Instant::now();
@@ -320,7 +352,7 @@ async fn read_session(
             crate::trf!(
                 "RRQ {} von {peer}: Größenabfrage beendet (Client bricht nach OACK ab, typisch für UEFI-PXE; die Datei wird gleich erneut angefordert)",
                 "RRQ {} from {peer}: size query finished (client aborts after OACK, typical for UEFI PXE; the file will be requested again shortly)",
-                req.filename
+                req.filename.escape_debug()
             )
         );
         transfer.finish(Ok(()));
@@ -330,7 +362,7 @@ async fn read_session(
         &transfer,
         sock,
         peer,
-        &req.filename,
+        &req.filename.escape_debug().to_string(),
         crate::tr!("gesendet", "sent to"),
         started,
         result,
@@ -355,7 +387,7 @@ async fn write_session(
         warn!(target: "tftp", "{}", crate::trf!(
             "WRQ {} von {peer} abgelehnt: Server ist read-only",
             "WRQ {} from {peer} rejected: server is read-only",
-            req.filename
+            req.filename.escape_debug()
         ));
         let _ = sock
             .send(&encode_error(
@@ -368,7 +400,7 @@ async fn write_session(
     let target = match resolve_upload(&ctx.upload_dir, &req.filename, ctx.allow_overwrite) {
         Ok(t) => t,
         Err(e) => {
-            warn!(target: "tftp", "{}", crate::trf!("WRQ {} von {peer}: {e}", "WRQ {} from {peer}: {e}", req.filename));
+            warn!(target: "tftp", "{}", crate::trf!("WRQ {} von {peer}: {e}", "WRQ {} from {peer}: {e}", req.filename.escape_debug()));
             let _ = sock.send(&vfs_reply(&e)).await;
             return;
         }
@@ -387,7 +419,7 @@ async fn write_session(
             warn!(target: "tftp", "{}", crate::trf!(
                 "WRQ {} von {peer}: Temporärdatei nicht anlegbar: {e}",
                 "WRQ {} from {peer}: cannot create temporary file: {e}",
-                req.filename
+                req.filename.escape_debug()
             ));
             let _ = sock
                 .send(&encode_error(ErrorCode::Undefined, "I/O error"))
@@ -398,19 +430,30 @@ async fn write_session(
     let file = match temp.reopen() {
         Ok(f) => tokio::fs::File::from_std(f),
         Err(e) => {
-            warn!(target: "tftp", "WRQ {}: {e}", req.filename);
+            warn!(target: "tftp", "WRQ {}: {e}", req.filename.escape_debug());
             return;
         }
     };
 
     let neg = negotiate(&req.options, &ctx.limits(), None);
+    if neg.tsize.is_some_and(|t| t > ctx.max_upload) {
+        warn!(target: "tftp", "{}", crate::trf!(
+            "WRQ {} von {peer} abgelehnt: angekündigte Größe über der Upload-Grenze",
+            "WRQ {} from {peer} rejected: announced size exceeds the upload limit",
+            req.filename.escape_debug()
+        ));
+        let _ = sock
+            .send(&encode_error(ErrorCode::DiskFull, "File too large"))
+            .await;
+        return;
+    }
     info!(
         target: "tftp",
         "{}",
         crate::trf!(
             "WRQ {} von {peer} → {} (blksize={}, windowsize={})",
             "WRQ {} from {peer} → {} (blksize={}, windowsize={})",
-            req.filename,
+            req.filename.escape_debug(),
             target.display(),
             neg.blksize,
             neg.windowsize
@@ -425,7 +468,7 @@ async fn write_session(
         ServiceKind::Tftp,
         Direction::Upload,
         peer,
-        &req.filename,
+        req.filename.escape_debug().to_string(),
         neg.tsize,
     );
     let params = Params {
@@ -433,6 +476,7 @@ async fn write_session(
         windowsize: neg.windowsize,
         timeout: neg.timeout,
         retries: ctx.cfg.retries,
+        max_bytes: ctx.max_upload,
     };
     let mut writer = BufWriter::new(file);
     let mut decoder = (req.mode == Mode::NetAscii).then(NetasciiDecoder::default);
@@ -472,7 +516,7 @@ async fn write_session(
         &transfer,
         sock,
         peer,
-        &req.filename,
+        &req.filename.escape_debug().to_string(),
         crate::tr!("empfangen", "received from"),
         started,
         result,

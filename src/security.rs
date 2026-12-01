@@ -20,12 +20,16 @@ impl ClientFilter {
     }
 
     pub fn is_allowed(&self, ip: IpAddr) -> bool {
-        // IPv4-mapped IPv6 (::ffff:a.b.c.d) wie die IPv4-Adresse behandeln.
-        let ip = match ip {
-            IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
-            v4 => v4,
-        };
+        let ip = canonical_ip(ip);
         self.allowed.is_empty() || self.allowed.iter().any(|net| net.contains(&ip))
+    }
+}
+
+/// IPv4-mapped IPv6 (`::ffff:a.b.c.d`) wie die IPv4-Adresse behandeln.
+pub fn canonical_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
+        v4 => v4,
     }
 }
 

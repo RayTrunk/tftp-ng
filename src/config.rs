@@ -129,6 +129,8 @@ pub struct Profile {
     pub upload_dir: PathBuf,
     /// Bereits vorhandene Dateien im Upload-Verzeichnis überschreiben dürfen.
     pub allow_overwrite: bool,
+    /// Höchstgröße eines Uploads (TFTP und HTTP) in MiB; `0` = unbegrenzt.
+    pub max_upload_mb: u64,
     /// Auto-Shutdown nach N Minuten; `0` = deaktiviert.
     pub auto_shutdown_minutes: u32,
     /// Optionale Logdatei (zusätzlich zu GUI und stdout).
@@ -313,6 +315,7 @@ impl Default for Profile {
             root_dir: PathBuf::from("tftp-root"),
             upload_dir: PathBuf::from("uploads"),
             allow_overwrite: false,
+            max_upload_mb: 1024,
             auto_shutdown_minutes: 0,
             log_file: None,
             tftp: TftpConfig::default(),
@@ -790,6 +793,14 @@ impl Profile {
     }
 
     /// Absolutes Upload-Verzeichnis innerhalb des Roots.
+    /// Upload-Grenze in Bytes (`u64::MAX` = unbegrenzt).
+    pub fn max_upload_bytes(&self) -> u64 {
+        match self.max_upload_mb {
+            0 => u64::MAX,
+            mb => mb.saturating_mul(1024 * 1024),
+        }
+    }
+
     pub fn resolved_upload_dir(&self, base: &Path) -> PathBuf {
         self.resolved_root(base).join(&self.upload_dir)
     }

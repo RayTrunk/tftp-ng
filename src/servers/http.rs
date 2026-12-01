@@ -4,13 +4,15 @@
 //! * Verzeichnislisten, virtuelle ISO-Mounts und Templates über das gemeinsame [`Vfs`]
 //! * `PUT`/`POST`-Upload (standardmäßig aus) ausschließlich in das Upload-Verzeichnis
 
+use std::collections::HashMap;
+use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -20,8 +22,9 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::serve::IncomingStream;
 use futures_util::{Stream, StreamExt};
-use tokio::io::AsyncWriteExt;
-use tokio::net::TcpListener;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::io::ReaderStream;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -38,6 +41,8 @@ pub struct HttpContext {
     pub upload_dir: PathBuf,
     pub allow_upload: bool,
     pub allow_overwrite: bool,
+    /// Höchstgröße eines Uploads in Bytes (`u64::MAX` = unbegrenzt).
+    pub max_upload: u64,
     pub filter: ClientFilter,
     pub state: Arc<SharedState>,
 }
@@ -49,11 +54,172 @@ pub struct ConnInfo {
     pub local: SocketAddr,
 }
 
-impl Connected<IncomingStream<'_, TcpListener>> for ConnInfo {
-    fn connect_info(stream: IncomingStream<'_, TcpListener>) -> Self {
+impl Connected<IncomingStream<'_, LimitedListener>> for ConnInfo {
+    fn connect_info(stream: IncomingStream<'_, LimitedListener>) -> Self {
         let remote = *stream.remote_addr();
-        let local = stream.io().local_addr().unwrap_or(remote);
+        let local = stream.io().inner.local_addr().unwrap_or(remote);
         Self { remote, local }
+    }
+}
+
+/// Gleichzeitige Verbindungen insgesamt bzw. je Client-IP.
+const MAX_CONNECTIONS: usize = 512;
+const MAX_CONNECTIONS_PER_IP: usize = 32;
+/// Eine Verbindung, über die so lange nichts gelesen oder geschrieben wird, wird geschlossen
+/// (halb gesendete Anfragen, vergessene Keep-Alive-Verbindungen).
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// TCP-Listener mit Obergrenzen, damit ein einzelner Host (z. B. per Slowloris) nicht alle
+/// Verbindungen und Dateideskriptoren belegen kann.
+pub struct LimitedListener {
+    inner: TcpListener,
+    slots: Arc<Semaphore>,
+    per_ip: Arc<Mutex<HashMap<IpAddr, usize>>>,
+}
+
+impl LimitedListener {
+    fn new(inner: TcpListener) -> Self {
+        Self {
+            inner,
+            slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            per_ip: Arc::default(),
+        }
+    }
+}
+
+impl axum::serve::Listener for LimitedListener {
+    type Io = LimitedIo;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            // Sind alle Plätze belegt, wartet `accept`, bis eine Verbindung endet.
+            let Ok(permit) = self.slots.clone().acquire_owned().await else {
+                std::future::pending::<()>().await;
+                unreachable!();
+            };
+            let (stream, addr) = axum::serve::Listener::accept(&mut self.inner).await;
+            let ip = crate::security::canonical_ip(addr.ip());
+            {
+                let mut map = crate::state::lock(&self.per_ip);
+                let n = map.entry(ip).or_insert(0);
+                if *n >= MAX_CONNECTIONS_PER_IP {
+                    drop(map);
+                    warn!(target: "http", "{}", crate::trf!(
+                        "Verbindung von {addr} abgelehnt: zu viele gleichzeitige Verbindungen",
+                        "Connection from {addr} rejected: too many concurrent connections"
+                    ));
+                    continue;
+                }
+                *n += 1;
+            }
+            let io = LimitedIo {
+                inner: stream,
+                idle: Box::pin(tokio::time::sleep(IDLE_TIMEOUT)),
+                _slot: Slot {
+                    ip,
+                    per_ip: self.per_ip.clone(),
+                    _permit: permit,
+                },
+            };
+            return (io, addr);
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<Self::Addr> {
+        self.inner.local_addr()
+    }
+}
+
+/// Belegter Verbindungsplatz; wird beim Schließen der Verbindung freigegeben.
+struct Slot {
+    ip: IpAddr,
+    per_ip: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut map = crate::state::lock(&self.per_ip);
+        if let Some(n) = map.get_mut(&self.ip) {
+            *n -= 1;
+            if *n == 0 {
+                map.remove(&self.ip);
+            }
+        }
+    }
+}
+
+/// TCP-Strom mit Leerlauf-Timeout: Jeder gelesene oder geschriebene Bytes setzt ihn zurück.
+pub struct LimitedIo {
+    inner: TcpStream,
+    idle: Pin<Box<tokio::time::Sleep>>,
+    _slot: Slot,
+}
+
+impl LimitedIo {
+    fn progress(&mut self) {
+        self.idle
+            .as_mut()
+            .reset(tokio::time::Instant::now() + IDLE_TIMEOUT);
+    }
+
+    fn idle_expired(&mut self, cx: &mut Context<'_>) -> bool {
+        self.idle.as_mut().poll(cx).is_ready()
+    }
+}
+
+fn idle_error() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "idle timeout")
+}
+
+impl AsyncRead for LimitedIo {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let before = buf.filled().len();
+        match Pin::new(&mut this.inner).poll_read(cx, buf) {
+            Poll::Ready(r) => {
+                if buf.filled().len() > before {
+                    this.progress();
+                }
+                Poll::Ready(r)
+            }
+            Poll::Pending if this.idle_expired(cx) => Poll::Ready(Err(idle_error())),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+impl AsyncWrite for LimitedIo {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        match Pin::new(&mut this.inner).poll_write(cx, data) {
+            Poll::Ready(Ok(n)) => {
+                if n > 0 {
+                    this.progress();
+                }
+                Poll::Ready(Ok(n))
+            }
+            Poll::Ready(e) => Poll::Ready(e),
+            Poll::Pending if this.idle_expired(cx) => Poll::Ready(Err(idle_error())),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
     }
 }
 
@@ -87,7 +253,7 @@ impl HttpServer {
         let app = Router::new().fallback(handle).with_state(shared);
         let shutdown = token.clone();
         let serve = axum::serve(
-            self.listener,
+            LimitedListener::new(self.listener),
             app.into_make_service_with_connect_info::<ConnInfo>(),
         )
         .with_graceful_shutdown(async move { shutdown.cancelled().await });
@@ -168,6 +334,7 @@ async fn serve_get(
     headers: &HeaderMap,
 ) -> Response {
     let ctx = &shared.ctx;
+    let lp = path.escape_debug();
     let client = ClientInfo {
         client_ip: conn.remote.ip(),
         server_ip: conn.local.ip(),
@@ -179,7 +346,7 @@ async fn serve_get(
     let entry = match ctx.vfs.lookup(path, &client) {
         Ok(e) => e,
         Err(e) => {
-            warn!(target: "http", "{}", crate::trf!("GET {path} von {}: {e}", "GET {path} from {}: {e}", conn.remote.ip()));
+            warn!(target: "http", "{}", crate::trf!("GET {lp} von {}: {e}", "GET {lp} from {}: {e}", conn.remote.ip()));
             return vfs_status(&e);
         }
     };
@@ -187,7 +354,10 @@ async fn serve_get(
         Entry::Dir(list) => {
             if !path.ends_with('/') {
                 let mut r = StatusCode::MOVED_PERMANENTLY.into_response();
-                if let Ok(v) = HeaderValue::from_str(&format!("{}/", percent_encode_path(path))) {
+                // Führende Schrägstriche zusammenfassen: `//boot` würde der Browser sonst als
+                // Adresse auf dem Host `boot` lesen (offene Weiterleitung).
+                let target = format!("/{}/", path.trim_start_matches('/'));
+                if let Ok(v) = HeaderValue::from_str(&percent_encode_path(&target)) {
                     r.headers_mut().insert(header::LOCATION, v);
                 }
                 return r;
@@ -262,6 +432,7 @@ async fn serve_content(
     head: bool,
     headers: &HeaderMap,
 ) -> Response {
+    let lp = path.escape_debug();
     let len = content.len;
     let range = parse_range(
         headers.get(header::RANGE).and_then(|v| v.to_str().ok()),
@@ -302,7 +473,7 @@ async fn serve_content(
     let reader = match content.open(start).await {
         Ok(r) => r,
         Err(e) => {
-            warn!(target: "http", "{}", crate::trf!("GET {path}: Datei nicht lesbar: {e}", "GET {path}: file not readable: {e}"));
+            warn!(target: "http", "{}", crate::trf!("GET {lp}: Datei nicht lesbar: {e}", "GET {lp}: file not readable: {e}"));
             return status(StatusCode::INTERNAL_SERVER_ERROR, "I/O error");
         }
     };
@@ -312,8 +483,8 @@ async fn serve_content(
         target: "http",
         "{}",
         crate::trf!(
-            "GET {path} von {} → {} ({}{})",
-            "GET {path} from {} → {} ({}{})",
+            "GET {lp} von {} → {} ({}{})",
+            "GET {lp} from {} → {} ({}{})",
             conn.remote.ip(),
             code.as_u16(),
             human_bytes(count),
@@ -324,7 +495,7 @@ async fn serve_content(
         ServiceKind::Http,
         Direction::Download,
         conn.remote,
-        path,
+        lp.to_string(),
         Some(count),
     );
     let stream = ProgressStream {
@@ -410,11 +581,12 @@ impl<S> Drop for ProgressStream<S> {
 }
 
 async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request) -> Response {
+    let lp = path.escape_debug();
     let ctx = &shared.ctx;
     if !ctx.allow_upload {
         warn!(target: "http", "{}", crate::trf!(
-            "{} {path} von {} abgelehnt: Uploads deaktiviert",
-            "{} {path} from {} rejected: uploads disabled",
+            "{} {lp} von {} abgelehnt: Uploads deaktiviert",
+            "{} {lp} from {} rejected: uploads disabled",
             req.method(),
             conn.remote.ip()
         ));
@@ -423,7 +595,7 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
     let target = match resolve_upload(&ctx.upload_dir, path, ctx.allow_overwrite) {
         Ok(t) => t,
         Err(e) => {
-            warn!(target: "http", "{}", crate::trf!("Upload {path} von {}: {e}", "Upload {path} from {}: {e}", conn.remote.ip()));
+            warn!(target: "http", "{}", crate::trf!("Upload {lp} von {}: {e}", "Upload {lp} from {}: {e}", conn.remote.ip()));
             return vfs_status(&e);
         }
     };
@@ -440,8 +612,8 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
         Ok(t) => t,
         Err(e) => {
             warn!(target: "http", "{}", crate::trf!(
-                "Upload {path}: Temporärdatei nicht anlegbar: {e}",
-                "Upload {path}: cannot create temporary file: {e}"
+                "Upload {lp}: Temporärdatei nicht anlegbar: {e}",
+                "Upload {lp}: cannot create temporary file: {e}"
             ));
             return status(StatusCode::INTERNAL_SERVER_ERROR, "I/O error");
         }
@@ -451,16 +623,25 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
+    if total.is_some_and(|t| t > ctx.max_upload) {
+        warn!(target: "http", "{}", crate::trf!(
+            "Upload {} von {} abgelehnt: größer als die Upload-Grenze",
+            "Upload {} from {} rejected: larger than the upload limit",
+            path.escape_debug(),
+            conn.remote.ip()
+        ));
+        return status(StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large");
+    }
     let transfer = ctx.state.transfers.begin(
         ServiceKind::Http,
         Direction::Upload,
         conn.remote,
-        path,
+        lp.to_string(),
         total,
     );
     info!(target: "http", "{}", crate::trf!(
-        "Upload {path} von {} → {}",
-        "Upload {path} from {} → {}",
+        "Upload {lp} von {} → {}",
+        "Upload {lp} from {} → {}",
         conn.remote.ip(),
         target.display()
     ));
@@ -476,6 +657,12 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
             };
             let Some(chunk) = chunk else { break };
             let chunk = chunk.map_err(io::Error::other)?;
+            if written + chunk.len() as u64 > ctx.max_upload {
+                return Err(io::Error::new(
+                    io::ErrorKind::FileTooLarge,
+                    crate::tr!("Upload-Grenze überschritten", "upload limit exceeded"),
+                ));
+            }
             file.write_all(&chunk).await?;
             written += chunk.len() as u64;
             transfer.add_bytes(chunk.len() as u64);
@@ -495,7 +682,7 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
     });
     match result {
         Ok(n) => {
-            info!(target: "http", "{}", crate::trf!("Upload {path} gespeichert ({})", "Upload {path} saved ({})", human_bytes(n)));
+            info!(target: "http", "{}", crate::trf!("Upload {lp} gespeichert ({})", "Upload {lp} saved ({})", human_bytes(n)));
             transfer.finish(Ok(()));
             if existed {
                 StatusCode::NO_CONTENT.into_response()
@@ -504,10 +691,12 @@ async fn serve_upload(shared: &Shared, conn: ConnInfo, path: &str, req: Request)
             }
         }
         Err(e) => {
-            warn!(target: "http", "{}", crate::trf!("Upload {path} fehlgeschlagen: {e}", "Upload {path} failed: {e}"));
+            warn!(target: "http", "{}", crate::trf!("Upload {lp} fehlgeschlagen: {e}", "Upload {lp} failed: {e}"));
             transfer.finish(Err(e.to_string()));
             if e.kind() == io::ErrorKind::AlreadyExists {
                 status(StatusCode::CONFLICT, "File exists")
+            } else if e.kind() == io::ErrorKind::FileTooLarge {
+                status(StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large")
             } else {
                 status(StatusCode::INTERNAL_SERVER_ERROR, "I/O error")
             }

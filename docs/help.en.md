@@ -145,7 +145,7 @@ The **self-check** tests:
 - a TFTP test over loopback
 - the Windows Firewall, with the matching `netsh` command
 
-The **safeguards** summarize what is open: writes, uploads, client filter. The **client filter** admits only the addresses or networks (CIDR) on its list, for example `192.168.10.0/24`.
+The **safeguards** summarize what is open: writes, uploads, client filter. The **client filter** admits only the addresses or networks (CIDR) on its list, for example `192.168.10.0/24`. Uploads over TFTP and HTTP are limited to 1 GiB per file (`max_upload_mb` in the profile, `0` = unlimited). Fixed limits protect against overload by a single host: at most 8 TFTP transfers and 32 HTTP connections per client IP.
 
 **Auto-stop** in the top bar stops all services after the chosen time, so no server stays open by accident.
 

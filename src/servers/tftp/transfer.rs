@@ -24,6 +24,8 @@ pub struct Params {
     pub windowsize: u16,
     pub timeout: Duration,
     pub retries: u8,
+    /// Empfang: Abbruch mit "Disk full", sobald mehr Bytes ankommen (`u64::MAX` = unbegrenzt).
+    pub max_bytes: u64,
 }
 
 #[derive(Debug)]
@@ -364,6 +366,12 @@ pub async fn receive_stream<W: AsyncWrite + Unpin + ?Sized>(
                         return Err(TransferError::Protocol(crate::tr!(
                             "DATA-Block größer als blksize",
                             "DATA block larger than blksize"
+                        )));
+                    }
+                    if total + data.len() as u64 > p.max_bytes {
+                        return Err(TransferError::Io(io::Error::new(
+                            io::ErrorKind::StorageFull,
+                            crate::tr!("Upload-Grenze überschritten", "upload limit exceeded"),
                         )));
                     }
                     match decoder.as_deref_mut() {

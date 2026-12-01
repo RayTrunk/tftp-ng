@@ -294,6 +294,7 @@ impl Supervisor {
                 upload_dir: upload_dir.clone(),
                 allow_upload: p.http.allow_upload,
                 allow_overwrite: p.allow_overwrite,
+                max_upload: p.max_upload_bytes(),
                 filter: filter.clone(),
                 state: self.state.clone(),
             };
@@ -348,6 +349,7 @@ impl Supervisor {
                 vfs: vfs.clone(),
                 upload_dir: upload_dir.clone(),
                 allow_overwrite: p.allow_overwrite,
+                max_upload: p.max_upload_bytes(),
                 filter: filter.clone(),
                 state: self.state.clone(),
             };

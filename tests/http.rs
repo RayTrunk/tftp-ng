@@ -59,6 +59,7 @@ async fn start(allow_upload: bool) -> Harness {
         upload_dir: root.join("uploads"),
         allow_upload,
         allow_overwrite: false,
+        max_upload: 200_000,
         filter: ClientFilter::default(),
         state: state.clone(),
     };
@@ -281,4 +282,51 @@ async fn uploads_go_to_jail() {
         request(h.addr, "POST", "/%2e%2e/x", &[], b"x").await.status,
         403
     );
+    // Größer als die Upload-Grenze (200 000 Bytes): 413, nichts gespeichert.
+    let big = vec![b'x'; 200_001];
+    assert_eq!(
+        request(h.addr, "PUT", "/big.bin", &[], &big).await.status,
+        413
+    );
+    assert!(!h.root.join("uploads/big.bin").exists());
+}
+
+#[tokio::test]
+async fn one_host_cannot_take_all_connections() {
+    let h = start(false).await;
+    // 32 offene Verbindungen ohne Anfrage (wie bei Slowloris) belegen das Kontingent der IP.
+    let mut held = Vec::new();
+    for _ in 0..32 {
+        held.push(TcpStream::connect(h.addr).await.unwrap());
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // Die 33. wird angenommen und sofort geschlossen: keine Antwort, sondern EOF.
+    let mut extra = TcpStream::connect(h.addr).await.unwrap();
+    let _ = extra
+        .write_all(b"GET /efi/ HTTP/1.1\r\nHost: x\r\n\r\n")
+        .await;
+    let mut buf = Vec::new();
+    let n = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        extra.read_to_end(&mut buf),
+    )
+    .await
+    .expect("Verbindung muss geschlossen werden")
+    .unwrap_or(0);
+    assert_eq!(n, 0, "{}", String::from_utf8_lossy(&buf));
+    // Wird eine Verbindung frei, kommt die IP wieder an die Reihe.
+    held.pop();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(request(h.addr, "GET", "/efi/", &[], b"").await.status, 200);
+}
+
+#[tokio::test]
+async fn directory_redirect_stays_on_this_host() {
+    let h = start(false).await;
+    // `//efi` darf nicht zu `Location: //efi/` werden (Browser: Host "efi").
+    let r = request(h.addr, "GET", "//efi", &[], b"").await;
+    assert_eq!(r.status, 301);
+    assert_eq!(r.header("location"), Some("/efi/"));
+    let r = request(h.addr, "GET", "/efi", &[], b"").await;
+    assert_eq!(r.header("location"), Some("/efi/"));
 }

@@ -7,6 +7,13 @@ use crate::config::{MAX_BLKSIZE, MIN_BLKSIZE};
 
 pub const DEFAULT_BLKSIZE: u16 = 512;
 
+/// Längster Retransmit-Timeout, den ein Client aushandeln darf. RFC 2349 erlaubt bis 255 s;
+/// damit hielte eine stumme Sitzung ihre Ressourcen aber fast eine halbe Stunde.
+pub const MAX_CLIENT_TIMEOUT: u8 = 30;
+
+/// Speicher, den das Sendefenster einer Sitzung höchstens belegen darf (`blksize × windowsize`).
+pub const WINDOW_BUDGET: u32 = 1024 * 1024;
+
 /// Server-seitige Obergrenzen.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -43,6 +50,10 @@ pub fn negotiate(
         oack: Vec::new(),
     };
     for (name, value) in requested {
+        // Doppelt angefragte Optionen nur einmal behandeln (sonst doppelt in der OACK).
+        if n.oack.iter().any(|(k, _)| k == name) {
+            continue;
+        }
         match name.as_str() {
             "blksize" => {
                 if let Ok(v) = value.trim().parse::<u32>()
@@ -66,8 +77,9 @@ pub fn negotiate(
             }
             "timeout" => {
                 // RFC 2349: 1–255 Sekunden; der Server muss den Wert unverändert bestätigen.
+                // Längere Werte werden nicht bestätigt, es gilt dann der eigene Standard.
                 if let Ok(v) = value.trim().parse::<u8>()
-                    && v >= 1
+                    && (1..=MAX_CLIENT_TIMEOUT).contains(&v)
                 {
                     n.timeout = Duration::from_secs(u64::from(v));
                     n.oack.push((name.clone(), v.to_string()));
@@ -90,6 +102,14 @@ pub fn negotiate(
                 }
             }
             _ => {}
+        }
+    }
+    // Fenster auf das Speicherbudget begrenzen (z. B. blksize 65464 → höchstens 16 Blöcke).
+    let fit = (WINDOW_BUDGET / u32::from(n.blksize)).max(1);
+    if u32::from(n.windowsize) > fit {
+        n.windowsize = fit as u16;
+        if let Some((_, v)) = n.oack.iter_mut().find(|(k, _)| k == "windowsize") {
+            *v = n.windowsize.to_string();
         }
     }
     n
@@ -182,6 +202,38 @@ mod tests {
         );
         assert!(n.oack.is_empty());
         assert_eq!(n.blksize, 512);
+    }
+
+    #[test]
+    fn limits_protect_server_resources() {
+        let big = Limits {
+            max_blksize: 65464,
+            max_windowsize: 64,
+            default_timeout: Duration::from_secs(3),
+        };
+        let n = negotiate(
+            &opts(&[
+                ("blksize", "65464"),
+                ("windowsize", "64"),
+                ("timeout", "255"),
+                ("blksize", "512"),
+            ]),
+            &big,
+            Some(1),
+        );
+        assert_eq!(n.blksize, 65464, "erste blksize gilt, Duplikat ignoriert");
+        assert_eq!(n.windowsize, 16, "1 MiB / 65464 Bytes");
+        assert!(u32::from(n.blksize) * u32::from(n.windowsize) <= WINDOW_BUDGET);
+        assert_eq!(n.timeout, Duration::from_secs(3), "255 s nicht bestätigt");
+        assert_eq!(n.oack, opts(&[("blksize", "65464"), ("windowsize", "16")]));
+        // Übliche PXE-Werte bleiben unverändert.
+        let n = negotiate(
+            &opts(&[("blksize", "1468"), ("windowsize", "64"), ("timeout", "30")]),
+            &big,
+            Some(1),
+        );
+        assert_eq!((n.blksize, n.windowsize), (1468, 64));
+        assert_eq!(n.timeout, Duration::from_secs(30));
     }
 
     #[test]

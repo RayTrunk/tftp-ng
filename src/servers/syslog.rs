@@ -137,10 +137,34 @@ fn nil(s: &str) -> Option<String> {
     (s != "-" && !s.is_empty()).then(|| s.to_string())
 }
 
+/// Längste gespeicherte Meldung; der Rest wird abgeschnitten. RFC 5424 empfiehlt Empfängern
+/// mindestens 2048 Bytes.
+pub const MAX_MESSAGE_BYTES: usize = 4096;
+
+/// Ab dieser Größe wird die Syslog-Datei nach `<datei>.1` verschoben und neu begonnen.
+const SAVE_FILE_ROTATE: u64 = 64 * 1024 * 1024;
+
+/// Steuer- und Bidi-Zeichen sichtbar machen (`\n`, `\u{202e}`): Sonst könnte ein Absender
+/// Zeilen in Log und Syslog-Datei fälschen oder die Anzeige umdrehen.
+fn neutralize(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let bidi = matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+        if (c.is_control() && c != '\t') || bidi {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Parst eine Syslog-Nachricht. Fehlt der PRI-Teil, gilt `user.notice` (RFC 3164 §4.3.3).
 pub fn parse(raw: &[u8]) -> Parsed {
+    let raw = &raw[..raw.len().min(MAX_MESSAGE_BYTES)];
     let text = String::from_utf8_lossy(raw);
-    let text = text.trim_end_matches(['\n', '\r', '\0']);
+    let text = neutralize(text.trim_end_matches(['\n', '\r', '\0']));
+    let text = text.as_str();
 
     let (pri, rest) = match text.strip_prefix('<').and_then(|r| r.split_once('>')) {
         Some((num, rest))
@@ -361,20 +385,7 @@ impl SyslogServer {
     }
 
     pub async fn run(self, token: CancellationToken) {
-        let mut file = self.save_file.as_ref().and_then(|p| {
-            OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(p)
-                .map_err(|e| {
-                    warn!(target: "syslog", "{}", crate::trf!(
-                        "Syslog-Datei {} nicht öffnbar: {e}",
-                        "Cannot open syslog file {}: {e}",
-                        p.display()
-                    ))
-                })
-                .ok()
-        });
+        let mut file = self.save_file.as_deref().and_then(open_save_file);
         let mut buf = vec![0u8; 65536];
         loop {
             let (n, peer) = tokio::select! {
@@ -403,18 +414,68 @@ impl SyslogServer {
                 p.app.as_deref().unwrap_or("-"),
                 p.message
             );
-            if let Some(f) = file.as_mut()
-                && let Err(e) = writeln!(f, "{msg}")
-            {
-                warn!(target: "syslog", "{}", crate::trf!(
-                    "Schreiben in Syslog-Datei fehlgeschlagen: {e}",
-                    "Writing to syslog file failed: {e}"
-                ));
-                file = None;
+            if let Some((f, size)) = file.as_mut() {
+                let line = format!("{msg}\n");
+                if let Err(e) = f.write_all(line.as_bytes()) {
+                    warn!(target: "syslog", "{}", crate::trf!(
+                        "Schreiben in Syslog-Datei fehlgeschlagen: {e}",
+                        "Writing to syslog file failed: {e}"
+                    ));
+                    file = None;
+                } else {
+                    *size += line.len() as u64;
+                    if *size >= SAVE_FILE_ROTATE
+                        && let Some(p) = self.save_file.as_deref()
+                    {
+                        drop(file.take());
+                        file = rotate_save_file(p);
+                    }
+                }
             }
         }
         info!(target: "syslog", "{}", crate::tr!("Syslog-Server gestoppt", "Syslog server stopped"));
     }
+}
+
+/// Öffnet die Syslog-Datei zum Anhängen; liefert sie mit ihrer aktuellen Größe.
+fn open_save_file(p: &Path) -> Option<(std::fs::File, u64)> {
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p)
+        .and_then(|f| Ok((f.metadata()?.len(), f)))
+        .map(|(len, f)| (f, len))
+        .map_err(|e| {
+            warn!(target: "syslog", "{}", crate::trf!(
+                "Syslog-Datei {} nicht öffnbar: {e}",
+                "Cannot open syslog file {}: {e}",
+                p.display()
+            ))
+        })
+        .ok()
+}
+
+/// Verschiebt die volle Syslog-Datei nach `<datei>.1` (eine ältere `.1` wird ersetzt) und
+/// beginnt eine neue. So bleibt der Platzbedarf bei höchstens zwei Dateien.
+fn rotate_save_file(p: &Path) -> Option<(std::fs::File, u64)> {
+    let mut old = p.as_os_str().to_owned();
+    old.push(".1");
+    let old = PathBuf::from(old);
+    let _ = std::fs::remove_file(&old);
+    if let Err(e) = std::fs::rename(p, &old) {
+        warn!(target: "syslog", "{}", crate::trf!(
+            "Syslog-Datei {} nicht rotierbar: {e}",
+            "Cannot rotate syslog file {}: {e}",
+            p.display()
+        ));
+        return None;
+    }
+    info!(target: "syslog", "{}", crate::trf!(
+        "Syslog-Datei voll, fortgesetzt in neuer Datei (vorherige: {})",
+        "Syslog file full, continuing in a new file (previous: {})",
+        old.display()
+    ));
+    open_save_file(p)
 }
 
 #[cfg(test)]
@@ -491,5 +552,44 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.contains("10.0.0.1 user.err host app: boom"), "{text}");
         assert_eq!(text.lines().count(), 2);
+    }
+
+    #[test]
+    fn forged_lines_and_huge_messages_are_neutralized() {
+        let p = parse(
+            "<11>Jan  1 00:00:00 host app: ok\n2026-01-01T00:00:00 10.0.0.1 auth.err fw sshd: fake \u{1b}[31m \u{202e}txt"
+                .as_bytes(),
+        );
+        assert!(
+            !p.message.contains(['\n', '\u{1b}', '\u{202e}']),
+            "{}",
+            p.message
+        );
+        assert!(p.message.contains("\\n2026"), "{}", p.message);
+        assert!(p.message.contains("\\u{202e}"), "{}", p.message);
+
+        let mut big = b"<14>".to_vec();
+        big.resize(60_000, b'a');
+        let p = parse(&big);
+        assert!(p.message.len() <= MAX_MESSAGE_BYTES, "{}", p.message.len());
+    }
+
+    #[test]
+    fn save_file_rotation_keeps_one_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("syslog.log");
+        std::fs::write(&path, b"first\n").unwrap();
+        let (mut f, size) = open_save_file(&path).unwrap();
+        assert_eq!(size, 6);
+        f.write_all(b"second\n").unwrap();
+        drop(f);
+        let (_, size) = rotate_save_file(&path).unwrap();
+        assert_eq!(size, 0);
+        let old = dir.path().join("syslog.log.1");
+        assert_eq!(std::fs::read(&old).unwrap(), b"first\nsecond\n");
+        // Zweite Rotation ersetzt die alte `.1`.
+        std::fs::write(&path, b"third\n").unwrap();
+        rotate_save_file(&path).unwrap();
+        assert_eq!(std::fs::read(&old).unwrap(), b"third\n");
     }
 }

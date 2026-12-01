@@ -525,6 +525,7 @@ async fn check_tftp_loopback() -> Check {
             vfs: std::sync::Arc::new(vfs),
             upload_dir: dir.path().join("uploads"),
             allow_overwrite: false,
+            max_upload: u64::MAX,
             filter: Default::default(),
             state: SharedState::new(),
         };

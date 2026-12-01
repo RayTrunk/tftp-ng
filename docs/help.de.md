@@ -145,7 +145,7 @@ Der **Self-Check** prüft:
 - einen TFTP-Test über Loopback
 - die Windows-Firewall, mit dem passenden `netsh`-Befehl
 
-Die **Sicherheits-Leitplanken** fassen zusammen, was offen ist: Schreibzugriff, Uploads, Client-Filter. Der **Client-Filter** lässt nur Adressen oder Netze (CIDR) aus der Liste zu, zum Beispiel `192.168.10.0/24`.
+Die **Sicherheits-Leitplanken** fassen zusammen, was offen ist: Schreibzugriff, Uploads, Client-Filter. Der **Client-Filter** lässt nur Adressen oder Netze (CIDR) aus der Liste zu, zum Beispiel `192.168.10.0/24`. Uploads per TFTP und HTTP sind auf 1 GiB je Datei begrenzt (`max_upload_mb` im Profil, `0` = unbegrenzt). Gegen Überlastung durch einzelne Hosts gelten feste Grenzen: höchstens 8 TFTP-Transfers und 32 HTTP-Verbindungen je Client-IP.
 
 Der **Auto-Stopp** in der Kopfleiste beendet alle Dienste nach der gewählten Zeit. So bleibt kein Server versehentlich offen.
 

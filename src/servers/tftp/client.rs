@@ -124,6 +124,7 @@ pub async fn download(
         windowsize: neg.windowsize,
         timeout: neg.timeout,
         retries: opts.retries,
+        max_bytes: u64::MAX,
     };
     let mut data = Vec::new();
     let received = receive_stream(
@@ -184,6 +185,7 @@ pub async fn upload(
         windowsize: neg.windowsize,
         timeout: neg.timeout,
         retries: opts.retries,
+        max_bytes: u64::MAX,
     };
     let mut reader = data;
     send_stream(

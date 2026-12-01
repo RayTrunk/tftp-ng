@@ -261,12 +261,47 @@ pub struct ClientTable {
     inner: Mutex<BTreeMap<MacAddr, ClientRecord>>,
 }
 
+/// Höchstzahl gemerkter DHCP-Clients. Jede Anfrage mit neuer MAC legt einen Eintrag an;
+/// ohne Grenze könnte ein Host mit zufälligen MACs den Speicher füllen.
+pub const MAX_CLIENTS: usize = 1024;
+/// Längste gespeicherte Texte aus Client-Anfragen (Hostname, Vendor-Class, Bootdatei).
+const MAX_CLIENT_TEXT: usize = 128;
+
+fn clip(s: &mut Option<String>) {
+    if let Some(v) = s
+        && v.len() > MAX_CLIENT_TEXT
+    {
+        let mut end = MAX_CLIENT_TEXT;
+        while !v.is_char_boundary(end) {
+            end -= 1;
+        }
+        v.truncate(end);
+    }
+}
+
 impl ClientTable {
     pub fn upsert(&self, mac: MacAddr, update: impl FnOnce(&mut ClientRecord)) {
         let mut map = lock(&self.inner);
+        if !map.contains_key(&mac) && map.len() >= MAX_CLIENTS {
+            // Platz schaffen: zuerst den ältesten Eintrag ohne gültige Lease.
+            let now = SystemTime::now();
+            let leased = |r: &ClientRecord| r.lease_expires.is_some_and(|t| t > now);
+            let victim = map
+                .values()
+                .filter(|r| !leased(r))
+                .min_by_key(|r| r.last_seen)
+                .or_else(|| map.values().min_by_key(|r| r.last_seen))
+                .map(|r| r.mac);
+            if let Some(v) = victim {
+                map.remove(&v);
+            }
+        }
         let rec = map.entry(mac).or_insert_with(|| ClientRecord::new(mac));
         rec.last_seen = SystemTime::now();
         update(rec);
+        clip(&mut rec.hostname);
+        clip(&mut rec.vendor_class);
+        clip(&mut rec.bootfile);
     }
 
     /// MAC eines Clients anhand seiner IP (für Template-Platzhalter).
@@ -339,5 +374,30 @@ mod tests {
         clients.upsert(mac, |r| r.ip = Some(Ipv4Addr::new(10, 0, 0, 7)));
         assert_eq!(clients.mac_for_ip(Ipv4Addr::new(10, 0, 0, 7)), Some(mac));
         assert_eq!(clients.mac_for_ip(Ipv4Addr::new(10, 0, 0, 8)), None);
+    }
+
+    #[test]
+    fn client_table_is_bounded_and_keeps_leases() {
+        let clients = ClientTable::default();
+        let mac = |i: usize| MacAddr([2, 0, 0, (i >> 16) as u8, (i >> 8) as u8, i as u8]);
+        // Der erste Client hat eine gültige Lease und muss die Flut überstehen.
+        clients.upsert(mac(0), |r| {
+            r.lease_expires = Some(SystemTime::now() + std::time::Duration::from_secs(3600));
+            r.hostname = Some("x".repeat(5000));
+        });
+        for i in 1..(MAX_CLIENTS * 3) {
+            clients.upsert(mac(i), |r| r.vendor_class = Some("PXEClient".into()));
+        }
+        let list = clients.snapshot();
+        assert_eq!(list.len(), MAX_CLIENTS);
+        let first = list
+            .iter()
+            .find(|r| r.mac == mac(0))
+            .expect("Lease-Inhaber bleibt");
+        assert_eq!(
+            first.hostname.as_deref().map(str::len),
+            Some(MAX_CLIENT_TEXT)
+        );
+        assert!(list.iter().any(|r| r.mac == mac(MAX_CLIENTS * 3 - 1)));
     }
 }
