@@ -92,6 +92,9 @@ pub struct LeasePool {
     size: u32,
     server: Ipv4Addr,
     by_mac: HashMap<MacAddr, Lease>,
+    /// Umkehrindex zu `by_mac`: Wer hält welche Adresse? Hält `is_free_for` bei O(1).
+    by_ip: HashMap<Ipv4Addr, MacAddr>,
+    /// Nur Adressen aus dem Pool, daher höchstens `size` Einträge.
     declined: HashMap<Ipv4Addr, Instant>,
 }
 
@@ -102,6 +105,7 @@ impl LeasePool {
             size: u32::from(size),
             server,
             by_mac: HashMap::new(),
+            by_ip: HashMap::new(),
             declined: HashMap::new(),
         }
     }
@@ -112,15 +116,42 @@ impl LeasePool {
     }
 
     fn purge(&mut self, now: Instant) {
-        self.by_mac.retain(|_, l| l.expires > now);
+        let by_ip = &mut self.by_ip;
+        self.by_mac.retain(|_, l| {
+            let keep = l.expires > now;
+            if !keep {
+                by_ip.remove(&l.ip);
+            }
+            keep
+        });
         self.declined.retain(|_, t| *t > now);
+    }
+
+    fn insert(&mut self, mac: MacAddr, lease: Lease) {
+        self.remove(mac);
+        self.by_ip.insert(lease.ip, mac);
+        self.by_mac.insert(mac, lease);
+    }
+
+    fn remove(&mut self, mac: MacAddr) -> Option<Lease> {
+        let old = self.by_mac.remove(&mac)?;
+        if self.by_ip.get(&old.ip) == Some(&mac) {
+            self.by_ip.remove(&old.ip);
+        }
+        Some(old)
     }
 
     fn is_free_for(&self, ip: Ipv4Addr, mac: MacAddr) -> bool {
         self.in_pool(ip)
             && ip != self.server
             && !self.declined.contains_key(&ip)
-            && self.by_mac.iter().all(|(m, l)| l.ip != ip || *m == mac)
+            && self.by_ip.get(&ip).is_none_or(|m| *m == mac)
+    }
+
+    /// Alle Adressen vergeben, reserviert oder gesperrt: Die Suche kann entfallen.
+    fn is_full(&self) -> bool {
+        let usable = self.size - u32::from(self.in_pool(self.server));
+        (self.by_ip.len() + self.declined.len()) as u32 >= usable
     }
 
     /// Reserviert eine Adresse für ein OFFER (bevorzugt bestehende Lease bzw. Wunsch-IP).
@@ -137,6 +168,9 @@ impl LeasePool {
             }
             return Some(l.ip);
         }
+        if self.is_full() {
+            return None;
+        }
         let ip = requested
             .filter(|ip| self.is_free_for(*ip, mac))
             .or_else(|| {
@@ -144,7 +178,7 @@ impl LeasePool {
                     .map(|i| Ipv4Addr::from(self.start + i))
                     .find(|ip| self.is_free_for(*ip, mac))
             })?;
-        self.by_mac.insert(
+        self.insert(
             mac,
             Lease {
                 ip,
@@ -161,7 +195,7 @@ impl LeasePool {
         if !self.is_free_for(ip, mac) {
             return false;
         }
-        self.by_mac.insert(
+        self.insert(
             mac,
             Lease {
                 ip,
@@ -175,17 +209,30 @@ impl LeasePool {
     /// Verwirft eine nur angebotene (nicht gebundene) Reservierung.
     pub fn drop_offer(&mut self, mac: MacAddr) {
         if self.by_mac.get(&mac).is_some_and(|l| !l.bound) {
-            self.by_mac.remove(&mac);
+            self.remove(mac);
         }
     }
 
-    pub fn release(&mut self, mac: MacAddr) {
-        self.by_mac.remove(&mac);
+    /// Gibt die Lease frei – nur, wenn `ip` (ciaddr) wirklich die Adresse dieser MAC ist.
+    pub fn release(&mut self, mac: MacAddr, ip: Ipv4Addr) -> bool {
+        if self.by_mac.get(&mac).is_some_and(|l| l.ip == ip) {
+            self.remove(mac);
+            true
+        } else {
+            false
+        }
     }
 
-    pub fn decline(&mut self, mac: MacAddr, ip: Ipv4Addr, now: Instant) {
-        self.by_mac.remove(&mac);
+    /// Client meldet seine Adresse als belegt. Wirkt nur für eine Adresse aus dem Pool, die
+    /// gerade genau dieser MAC angeboten bzw. zugeteilt ist – sonst könnte ein Absender mit
+    /// gefälschten DECLINEs den ganzen Pool sperren.
+    pub fn decline(&mut self, mac: MacAddr, ip: Ipv4Addr, now: Instant) -> bool {
+        if !self.in_pool(ip) || self.by_ip.get(&ip) != Some(&mac) {
+            return false;
+        }
+        self.remove(mac);
         self.declined.insert(ip, now + DECLINE_HOLD);
+        true
     }
 }
 
@@ -263,6 +310,16 @@ impl DhcpServer {
         let Some(msg) = pkt.message_type() else {
             return;
         };
+        // Antworten gehen an giaddr: nur echte Unicast-Adressen eines Relays zulassen, sonst
+        // ließe sich der Server als Reflektor (Broadcast, Multicast, Loopback) missbrauchen.
+        if !acceptable_giaddr(pkt.giaddr) {
+            debug!(target: "dhcp", "{}", crate::trf!(
+                "Paket von {src} mit ungültigem giaddr {} verworfen",
+                "Packet from {src} with invalid giaddr {} dropped",
+                pkt.giaddr
+            ));
+            return;
+        }
         let mac = pkt.mac();
         let netboot = pkt.is_netboot_client();
         let decision =
@@ -381,18 +438,21 @@ impl DhcpServer {
                     None
                 }
             }
-            MessageType::Release => {
-                lock(&self.pool).release(mac);
-                self.ctx
-                    .state
-                    .clients
-                    .upsert(mac, |r| r.lease_expires = None);
+            // RELEASE und DECLINE gelten nur, wenn sie an uns gerichtet sind (Option 54).
+            MessageType::Release if pkt.server_id() == Some(server) => {
+                if lock(&self.pool).release(mac, pkt.ciaddr) {
+                    self.ctx
+                        .state
+                        .clients
+                        .upsert(mac, |r| r.lease_expires = None);
+                }
                 None
             }
-            MessageType::Decline => {
-                if let Some(ip) = pkt.requested_ip() {
+            MessageType::Decline if pkt.server_id() == Some(server) => {
+                if let Some(ip) = pkt.requested_ip()
+                    && lock(&self.pool).decline(mac, ip, now)
+                {
                     warn!(target: "dhcp", "{}", crate::trf!("{mac} meldet {ip} als belegt (DECLINE)", "{mac} reports {ip} as in use (DECLINE)"));
-                    lock(&self.pool).decline(mac, ip, now);
                 }
                 None
             }
@@ -505,6 +565,12 @@ async fn recv_error(e: io::Error) {
     }
 }
 
+/// `giaddr` ist leer (kein Relay) oder eine gewöhnliche Unicast-Adresse.
+fn acceptable_giaddr(g: Ipv4Addr) -> bool {
+    g.is_unspecified()
+        || !(g.is_broadcast() || g.is_multicast() || g.is_loopback() || g.octets()[0] == 0)
+}
+
 /// Zieladresse nach RFC 2131 §4.1 (Relay → giaddr, gebundener Client → ciaddr, sonst Broadcast).
 fn destination(
     pkt: &DhcpPacket,
@@ -582,6 +648,53 @@ mod tests {
             pool.offer(mac(2), Some(Ipv4Addr::new(10, 0, 0, 15)), now),
             Some(Ipv4Addr::new(10, 0, 0, 10))
         );
+    }
+
+    #[test]
+    fn spoofed_decline_and_release_have_no_effect() {
+        let now = Instant::now();
+        let mut pool = LeasePool::new(Ipv4Addr::new(10, 0, 0, 10), 4, Ipv4Addr::new(10, 0, 0, 1));
+        let a = pool.offer(mac(1), None, now).unwrap();
+        assert!(pool.commit(mac(1), a, Duration::from_secs(3600), now));
+
+        // Fremde MAC sperrt weder die Adresse von mac(1) noch freie oder poolfremde Adressen.
+        assert!(!pool.decline(mac(9), a, now));
+        assert!(!pool.decline(mac(9), Ipv4Addr::new(10, 0, 0, 11), now));
+        assert!(!pool.decline(mac(9), Ipv4Addr::new(192, 168, 1, 1), now));
+        assert!(pool.declined.is_empty());
+        // RELEASE nur mit der passenden Adresse.
+        assert!(!pool.release(mac(1), Ipv4Addr::new(10, 0, 0, 99)));
+        assert_eq!(pool.offer(mac(1), None, now), Some(a), "Lease besteht noch");
+        assert!(pool.release(mac(1), a));
+        assert_eq!(pool.by_ip.len(), 0);
+    }
+
+    #[test]
+    fn full_pool_answers_without_scanning() {
+        let now = Instant::now();
+        let mut pool = LeasePool::new(Ipv4Addr::new(10, 0, 0, 10), 3, Ipv4Addr::new(10, 0, 0, 11));
+        assert!(pool.offer(mac(1), None, now).is_some());
+        assert!(pool.offer(mac(2), None, now).is_some());
+        assert!(pool.is_full(), "3 Adressen, eine davon ist die Server-IP");
+        assert_eq!(pool.offer(mac(3), None, now), None);
+        // Abgelaufene Angebote machen wieder Platz; der Index bleibt stimmig.
+        let later = now + OFFER_HOLD + Duration::from_secs(1);
+        assert!(pool.offer(mac(3), None, later).is_some());
+        assert_eq!(pool.by_ip.len(), pool.by_mac.len());
+    }
+
+    #[test]
+    fn giaddr_must_be_unicast() {
+        assert!(acceptable_giaddr(Ipv4Addr::UNSPECIFIED));
+        assert!(acceptable_giaddr(Ipv4Addr::new(10, 20, 0, 1)));
+        for bad in [
+            Ipv4Addr::BROADCAST,
+            Ipv4Addr::new(224, 0, 0, 1),
+            Ipv4Addr::LOCALHOST,
+            Ipv4Addr::new(0, 1, 2, 3),
+        ] {
+            assert!(!acceptable_giaddr(bad), "{bad}");
+        }
     }
 
     #[test]
