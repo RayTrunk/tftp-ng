@@ -1,6 +1,6 @@
 [package]
 name = "tftp-ng"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 authors = ["R. Trunk"]
 description = "tftp-NG – portabler TFTP/HTTP/Syslog/DHCP-PXE-Server mit GUI und Headless-Modus"
