@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::security::ClientFilter;
 use crate::state::{SharedState, lock};
@@ -140,6 +140,9 @@ fn nil(s: &str) -> Option<String> {
 /// Längste gespeicherte Meldung; der Rest wird abgeschnitten. RFC 5424 empfiehlt Empfängern
 /// mindestens 2048 Bytes.
 pub const MAX_MESSAGE_BYTES: usize = 4096;
+
+/// Gewünschter UDP-Empfangspuffer (SO_RCVBUF). Linux kappt auf `net.core.rmem_max`.
+const RECV_BUFFER: usize = 4 * 1024 * 1024;
 
 /// Steuer- und Bidi-Zeichen sichtbar machen (`\n`, `\u{202e}`): Sonst könnte ein Absender
 /// Zeilen in Log und Syslog-Datei fälschen oder die Anzeige umdrehen.
@@ -379,8 +382,20 @@ impl SyslogServer {
         filter: ClientFilter,
         save_file: Option<SaveFile>,
     ) -> io::Result<Self> {
+        let socket = UdpSocket::bind(addr).await?;
+        // Großer Empfangspuffer: Geräte schicken nach einem Fehler oft hunderte Zeilen auf
+        // einmal. Mit dem kleinen Standardpuffer (Windows: 64 KiB) verwirft das System sonst
+        // Meldungen, bevor wir sie lesen. Scheitert das, läuft der Server mit dem Standard.
+        let sock = socket2::SockRef::from(&socket);
+        if let Err(e) = sock.set_recv_buffer_size(RECV_BUFFER) {
+            warn!(target: "syslog", "{}", crate::trf!(
+                "Empfangspuffer nicht vergrößerbar: {e}",
+                "Cannot enlarge receive buffer: {e}"
+            ));
+        }
+        debug!(target: "syslog", "SO_RCVBUF = {:?}", sock.recv_buffer_size());
         Ok(Self {
-            socket: UdpSocket::bind(addr).await?,
+            socket,
             state,
             filter,
             save_file,
