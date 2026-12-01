@@ -112,6 +112,17 @@ impl LiveLayout {
 /// Eingebundene ISOs (Name unter `/iso/`) mit erkanntem Layout.
 pub type IsoLayouts = Vec<(String, Option<LiveLayout>)>;
 
+/// Namen aus der ISO landen im gemeinsamen iPXE-Skript. Nur unverdächtige Zeichen zulassen:
+/// Ein Name mit Zeilenumbruch, Leerzeichen oder `$` könnte sonst Befehle für alle Clients
+/// einschleusen, die das Menü laden.
+fn is_safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | '~'))
+}
+
 /// Dateinamen in einem Verzeichnis der ISO (leer, wenn es fehlt).
 fn files_in(img: &IsoImage, dir: &str) -> Vec<String> {
     let parts: Vec<String> = dir.split('/').map(str::to_string).collect();
@@ -120,7 +131,7 @@ fn files_in(img: &IsoImage, dir: &str) -> Vec<String> {
             .read_dir(&d)
             .map(|v| {
                 v.iter()
-                    .filter(|e| !e.is_dir)
+                    .filter(|e| !e.is_dir && is_safe_name(&e.name))
                     .map(|e| e.name.clone())
                     .collect()
             })
@@ -149,15 +160,17 @@ pub fn detect(img: &IsoImage) -> Option<LiveLayout> {
         .or_else(|| {
             // archiso-Ableger wählen ihr Basisverzeichnis frei (SystemRescue: `sysresccd`).
             let dirs = img.read_dir(img.root()).ok()?;
-            dirs.iter().filter(|d| d.is_dir).find_map(|d| {
-                let b = &d.name;
-                detect_arch(
-                    b,
-                    &list(&format!("{b}/boot/x86_64")),
-                    &list(&format!("{b}/boot")),
-                    &list(&format!("{b}/x86_64")),
-                )
-            })
+            dirs.iter()
+                .filter(|d| d.is_dir && is_safe_name(&d.name))
+                .find_map(|d| {
+                    let b = &d.name;
+                    detect_arch(
+                        b,
+                        &list(&format!("{b}/boot/x86_64")),
+                        &list(&format!("{b}/boot")),
+                        &list(&format!("{b}/x86_64")),
+                    )
+                })
         })
         .or_else(|| detect_fedora(&|p| is_file(img, p), &list("LiveOS")))
         .or_else(|| detect_windows(&|p| is_file(img, p)))
@@ -432,6 +445,35 @@ mod tests {
             kernel: "live/vmlinuz".into(),
             initrd: "live/initrd.img".into(),
             squashfs: "live/filesystem.squashfs".into(),
+        }
+    }
+
+    #[test]
+    fn iso_names_that_could_inject_ipxe_commands_are_ignored() {
+        for ok in [
+            "vmlinuz",
+            "vmlinuz-6.12.0-amd64",
+            "initrd.img",
+            "initramfs-linux.img",
+            "intel-ucode.img",
+            "filesystem.squashfs",
+            "sysresccd",
+            "x86_64",
+            "squashfs.img",
+            "airootfs.sfs",
+        ] {
+            assert!(is_safe_name(ok), "{ok}");
+        }
+        for bad in [
+            "vmlinuz\nchain http://evil/x",
+            "vmlinuz initrd=evil",
+            "vmlinuz${evil}",
+            "a#b",
+            "x;y",
+            "",
+            &"a".repeat(129),
+        ] {
+            assert!(!is_safe_name(bad), "{bad:?}");
         }
     }
 
