@@ -730,7 +730,8 @@ impl Profile {
         }
         let share = &self.http.windows_share;
         if !share.is_empty()
-            && (!share.starts_with("\\\\") || share.contains(['"', '\r', '\n', '&', '|']))
+            && (!share.starts_with("\\\\")
+                || share.contains(['"', '\r', '\n', '&', '|', '%', '^', '<', '>', '(', ')', '!']))
         {
             bail!(
                 "{}",
@@ -1045,6 +1046,37 @@ mod tests {
             ..Profile::default()
         };
         ok.validate().unwrap();
+    }
+
+    #[test]
+    fn windows_share_cannot_break_install_bat() {
+        let with = |s: &str| {
+            let mut p = Profile::default();
+            p.http.windows_share = s.into();
+            p.validate()
+        };
+        with("").unwrap();
+        with(r"\\nas\win11").unwrap();
+        with(r"\\10.0.0.5\Install-Media_2").unwrap();
+        for bad in [
+            r"nas\win11",
+            r"\\nas\win11 & del *",
+            r"\\nas\%PATH%",
+            r"\\nas\a^b",
+            r"\\nas\a>b",
+            r"\\nas\a)b",
+            "\\\\nas\\a\nb",
+        ] {
+            assert!(with(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn upload_limit_in_bytes() {
+        let mut p = Profile::default();
+        assert_eq!(p.max_upload_bytes(), 1024 * 1024 * 1024);
+        p.max_upload_mb = 0;
+        assert_eq!(p.max_upload_bytes(), u64::MAX);
     }
 
     #[test]

@@ -282,12 +282,18 @@ async fn uploads_go_to_jail() {
         request(h.addr, "POST", "/%2e%2e/x", &[], b"x").await.status,
         403
     );
-    // Größer als die Upload-Grenze (200 000 Bytes): 413, nichts gespeichert.
-    let big = vec![b'x'; 200_001];
-    assert_eq!(
-        request(h.addr, "PUT", "/big.bin", &[], &big).await.status,
-        413
-    );
+    // Größer als die Upload-Grenze (200 000 Bytes): 413, bevor der Body gelesen wird. Nur die
+    // Header senden – ein mitgeschickter Body würde beim Schließen einen Reset auslösen.
+    let mut s = TcpStream::connect(h.addr).await.unwrap();
+    s.write_all(
+        b"PUT /big.bin HTTP/1.1\r\nHost: test\r\nConnection: close\r\nContent-Length: 200001\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut raw = Vec::new();
+    let _ = s.read_to_end(&mut raw).await;
+    let head = String::from_utf8_lossy(&raw);
+    assert!(head.starts_with("HTTP/1.1 413"), "{head}");
     assert!(!h.root.join("uploads/big.bin").exists());
 }
 
