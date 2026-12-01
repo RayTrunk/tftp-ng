@@ -21,13 +21,16 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 clap = { version = "4.6.10", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"], optional = true }
 egui_extras = { version = "0.37", default-features = false, optional = true }
+flate2 = "1.1.11"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 if-addrs = "0.15.0"
 ipnet = { version = "2.12.2", features = ["serde"] }
 resvg = { version = "0.50.0", default-features = false, optional = true }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal", "pollster"], optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
+sha2 = "0.11.3"
 socket2 = { version = "0.6.5", features = ["all"] }
+tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "fs", "io-util"] }
 tokio-util = { version = "0.7.20", features = ["io"] }

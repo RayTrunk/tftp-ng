@@ -143,7 +143,7 @@ fn ipxe_section(app: &mut GuiApp, ui: &mut Ui) {
                 .collect();
             let sources = plan
                 .iter()
-                .map(|d| format!("{}  ←  {}", d.name, d.url))
+                .map(|d| format!("{}  ←  {}", d.name, d.source.describe()))
                 .collect::<Vec<_>>()
                 .join(
                     "
@@ -183,8 +183,8 @@ fn ipxe_section(app: &mut GuiApp, ui: &mut Ui) {
             hint(
                 ui,
                 crate::tr!(
-                    "Quelle: boot.ipxe.org und github.com/ipxe/wimboot (GPL-2.0).",
-                    "Source: boot.ipxe.org and github.com/ipxe/wimboot (GPL-2.0)."
+                    "Quelle: iPXE 2.0.0 und wimboot 2.9.0 von GitHub (GPL-2.0), nur mit passender SHA-256.",
+                    "Source: iPXE 2.0.0 and wimboot 2.9.0 from GitHub (GPL-2.0), only with matching SHA-256."
                 ),
             );
         },
