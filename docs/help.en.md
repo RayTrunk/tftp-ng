@@ -136,6 +136,8 @@ If the MikroTik itself is the DHCP server for the VLAN, there is no relay. In th
 
 The syslog server receives messages per RFC 3164 and RFC 5424, on UDP port 514 by default. Filters by severity, source and full text narrow the list. **Record to file** additionally writes all messages to a file.
 
+When the file reaches the configured size (64 MiB by default), a new one is started. The previous file becomes `<file>.1`, older ones move on to `.2`, `.3` and so on. As many old files are kept as set under **old files kept** (5 by default); the oldest is then dropped. This keeps disk usage bounded even if a device floods the network with messages. With `0` MiB the file is never rotated and grows without limit. In the configuration the values are called `rotate_mb` and `keep_files`.
+
 ## Diagnostics and security
 
 The **self-check** tests:

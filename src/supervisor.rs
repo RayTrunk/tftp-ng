@@ -20,7 +20,7 @@ use crate::security::ClientFilter;
 use crate::servers::ServiceKind;
 use crate::servers::dhcp::{DhcpContext, DhcpServer, PXE_PORT, SERVER_PORT};
 use crate::servers::http::{HttpContext, HttpServer};
-use crate::servers::syslog::SyslogServer;
+use crate::servers::syslog::{SaveFile, SyslogServer};
 use crate::servers::tftp::{TftpContext, TftpServer};
 use crate::shutdown::{ShutdownController, format_remaining};
 use crate::state::{ServiceStatus, SharedState, lock};
@@ -375,12 +375,14 @@ impl Supervisor {
         }
 
         if p.syslog.enabled {
-            let save = p.syslog.save_file.as_ref().map(|f| {
-                if f.is_absolute() {
+            let save = p.syslog.save_file.as_ref().map(|f| SaveFile {
+                path: if f.is_absolute() {
                     f.clone()
                 } else {
                     rc.base_dir.join(f)
-                }
+                },
+                rotate_at: p.syslog.rotate_bytes(),
+                keep: p.syslog.keep_files,
             });
             let r = self
                 .rt

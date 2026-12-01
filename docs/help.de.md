@@ -136,6 +136,8 @@ Ist der MikroTik selbst der DHCP-Server des VLANs, gibt es dort keinen Relay. Da
 
 Der Syslog-Server empfängt Meldungen nach RFC 3164 und RFC 5424, standardmäßig auf UDP-Port 514. Filter nach Schweregrad, Quelle und Volltext grenzen die Liste ein. **Mitschnitt in Datei** schreibt alle Meldungen zusätzlich in eine Datei.
 
+Erreicht die Datei die eingestellte Größe (Standard 64 MiB), beginnt eine neue. Die bisherige wird zu `<datei>.1`, ältere rücken nach `.2`, `.3` usw. Aufbewahrt werden so viele alte Dateien wie unter **aufbewahrte alte Dateien** eingestellt (Standard 5). Die älteste fällt danach weg. Der Platzbedarf bleibt so begrenzt, auch wenn ein Gerät das Netz mit Meldungen flutet. Mit `0` MiB wird nie rotiert, die Datei wächst dann unbegrenzt. In der Konfiguration heißen die Werte `rotate_mb` und `keep_files`.
+
 ## Diagnose und Sicherheit
 
 Der **Selbsttest** prüft:

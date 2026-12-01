@@ -141,9 +141,6 @@ fn nil(s: &str) -> Option<String> {
 /// mindestens 2048 Bytes.
 pub const MAX_MESSAGE_BYTES: usize = 4096;
 
-/// Ab dieser Größe wird die Syslog-Datei nach `<datei>.1` verschoben und neu begonnen.
-const SAVE_FILE_ROTATE: u64 = 64 * 1024 * 1024;
-
 /// Steuer- und Bidi-Zeichen sichtbar machen (`\n`, `\u{202e}`): Sonst könnte ein Absender
 /// Zeilen in Log und Syslog-Datei fälschen oder die Anzeige umdrehen.
 fn neutralize(s: &str) -> String {
@@ -358,11 +355,21 @@ pub fn export(messages: &[SyslogMessage], path: &Path) -> io::Result<()> {
 // Server
 // ---------------------------------------------------------------------------
 
+/// Mitschnitt-Datei mit Rotation.
+#[derive(Debug, Clone)]
+pub struct SaveFile {
+    pub path: PathBuf,
+    /// Ab dieser Größe wird rotiert; `None` = nie.
+    pub rotate_at: Option<u64>,
+    /// Anzahl aufbewahrter alter Dateien (`.1` … `.N`).
+    pub keep: u32,
+}
+
 pub struct SyslogServer {
     socket: UdpSocket,
     state: Arc<SharedState>,
     filter: ClientFilter,
-    save_file: Option<PathBuf>,
+    save_file: Option<SaveFile>,
 }
 
 impl SyslogServer {
@@ -370,7 +377,7 @@ impl SyslogServer {
         addr: SocketAddr,
         state: Arc<SharedState>,
         filter: ClientFilter,
-        save_file: Option<PathBuf>,
+        save_file: Option<SaveFile>,
     ) -> io::Result<Self> {
         Ok(Self {
             socket: UdpSocket::bind(addr).await?,
@@ -385,7 +392,10 @@ impl SyslogServer {
     }
 
     pub async fn run(self, token: CancellationToken) {
-        let mut file = self.save_file.as_deref().and_then(open_save_file);
+        let mut file = self
+            .save_file
+            .as_ref()
+            .and_then(|s| open_save_file(&s.path));
         let mut buf = vec![0u8; 65536];
         loop {
             let (n, peer) = tokio::select! {
@@ -424,11 +434,11 @@ impl SyslogServer {
                     file = None;
                 } else {
                     *size += line.len() as u64;
-                    if *size >= SAVE_FILE_ROTATE
-                        && let Some(p) = self.save_file.as_deref()
+                    if let Some(s) = self.save_file.as_ref()
+                        && s.rotate_at.is_some_and(|limit| *size >= limit)
                     {
                         drop(file.take());
-                        file = rotate_save_file(p);
+                        file = rotate_save_file(&s.path, s.keep);
                     }
                 }
             }
@@ -455,13 +465,40 @@ fn open_save_file(p: &Path) -> Option<(std::fs::File, u64)> {
         .ok()
 }
 
-/// Verschiebt die volle Syslog-Datei nach `<datei>.1` (eine ältere `.1` wird ersetzt) und
-/// beginnt eine neue. So bleibt der Platzbedarf bei höchstens zwei Dateien.
-fn rotate_save_file(p: &Path) -> Option<(std::fs::File, u64)> {
-    let mut old = p.as_os_str().to_owned();
-    old.push(".1");
-    let old = PathBuf::from(old);
-    let _ = std::fs::remove_file(&old);
+/// `<datei>.<n>`
+fn generation(p: &Path, n: u32) -> PathBuf {
+    let mut s = p.as_os_str().to_owned();
+    s.push(format!(".{n}"));
+    PathBuf::from(s)
+}
+
+/// Rotiert wie logrotate: `.N-1` → `.N`, …, `.1` → `.2`, volle Datei → `.1`; die bisher
+/// älteste (`.N`) fällt weg. Der Platzbedarf bleibt so bei höchstens `keep + 1` Dateien.
+/// Mit `keep == 0` wird die volle Datei verworfen und neu begonnen.
+fn rotate_save_file(p: &Path, keep: u32) -> Option<(std::fs::File, u64)> {
+    if keep == 0 {
+        if let Err(e) = std::fs::remove_file(p) {
+            warn!(target: "syslog", "{}", crate::trf!(
+                "Syslog-Datei {} nicht rotierbar: {e}",
+                "Cannot rotate syslog file {}: {e}",
+                p.display()
+            ));
+            return None;
+        }
+        info!(target: "syslog", "{}", crate::tr!(
+            "Syslog-Datei voll, neu begonnen (keine alten Dateien aufbewahrt)",
+            "Syslog file full, started over (no old files kept)"
+        ));
+        return open_save_file(p);
+    }
+    let _ = std::fs::remove_file(generation(p, keep));
+    for n in (1..keep).rev() {
+        let from = generation(p, n);
+        if from.exists() {
+            let _ = std::fs::rename(&from, generation(p, n + 1));
+        }
+    }
+    let old = generation(p, 1);
     if let Err(e) = std::fs::rename(p, &old) {
         warn!(target: "syslog", "{}", crate::trf!(
             "Syslog-Datei {} nicht rotierbar: {e}",
@@ -575,21 +612,38 @@ mod tests {
     }
 
     #[test]
-    fn save_file_rotation_keeps_one_old_file() {
+    fn save_file_rotation_keeps_generations() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("syslog.log");
+        let read = |n: u32| std::fs::read_to_string(generation(&path, n)).ok();
         std::fs::write(&path, b"first\n").unwrap();
         let (mut f, size) = open_save_file(&path).unwrap();
         assert_eq!(size, 6);
         f.write_all(b"second\n").unwrap();
         drop(f);
-        let (_, size) = rotate_save_file(&path).unwrap();
+        let (_, size) = rotate_save_file(&path, 3).unwrap();
         assert_eq!(size, 0);
-        let old = dir.path().join("syslog.log.1");
-        assert_eq!(std::fs::read(&old).unwrap(), b"first\nsecond\n");
-        // Zweite Rotation ersetzt die alte `.1`.
-        std::fs::write(&path, b"third\n").unwrap();
-        rotate_save_file(&path).unwrap();
-        assert_eq!(std::fs::read(&old).unwrap(), b"third\n");
+        assert_eq!(read(1).as_deref(), Some("first\nsecond\n"));
+        // Weitere Rotationen schieben die Generationen nach hinten.
+        for text in ["third\n", "fourth\n", "fifth\n"] {
+            std::fs::write(&path, text).unwrap();
+            rotate_save_file(&path, 3).unwrap();
+        }
+        assert_eq!(read(1).as_deref(), Some("fifth\n"));
+        assert_eq!(read(2).as_deref(), Some("fourth\n"));
+        assert_eq!(read(3).as_deref(), Some("third\n"));
+        // Höchstens `keep` alte Dateien: die älteste ist weggefallen.
+        assert_eq!(read(4), None);
+    }
+
+    #[test]
+    fn save_file_rotation_without_keep_starts_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("syslog.log");
+        std::fs::write(&path, b"old\n").unwrap();
+        let (_, size) = rotate_save_file(&path, 0).unwrap();
+        assert_eq!(size, 0);
+        assert_eq!(std::fs::read(&path).unwrap(), b"");
+        assert!(!generation(&path, 1).exists());
     }
 }

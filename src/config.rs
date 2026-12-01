@@ -202,6 +202,20 @@ pub struct SyslogConfig {
     pub port: u16,
     /// Optional: eingehende Meldungen zusätzlich in diese Datei schreiben.
     pub save_file: Option<PathBuf>,
+    /// Ab dieser Größe (MiB) wird die Datei nach `<datei>.1` rotiert; 0 = nie rotieren.
+    pub rotate_mb: u64,
+    /// Anzahl aufbewahrter alter Dateien (`.1` … `.N`); die älteste fällt bei Rotation weg.
+    pub keep_files: u32,
+}
+
+/// Obergrenze für `syslog.keep_files`.
+pub const MAX_SYSLOG_KEEP_FILES: u32 = 99;
+
+impl SyslogConfig {
+    /// Rotationsgrenze in Bytes; `None` = nie rotieren.
+    pub fn rotate_bytes(&self) -> Option<u64> {
+        (self.rotate_mb > 0).then(|| self.rotate_mb.saturating_mul(1024 * 1024))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -362,6 +376,8 @@ impl Default for SyslogConfig {
             enabled: false,
             port: 514,
             save_file: None,
+            rotate_mb: 64,
+            keep_files: 5,
         }
     }
 }
@@ -444,7 +460,7 @@ impl Default for Config {
                 syslog: SyslogConfig {
                     enabled: true,
                     port: 1514,
-                    save_file: None,
+                    ..SyslogConfig::default()
                 },
                 ..Profile::default()
             },
@@ -745,6 +761,15 @@ impl Profile {
             bail!(
                 "{}",
                 crate::tr!("syslog.port darf nicht 0 sein", "syslog.port must not be 0")
+            );
+        }
+        if self.syslog.keep_files > MAX_SYSLOG_KEEP_FILES {
+            bail!(
+                "{}",
+                crate::trf!(
+                    "syslog.keep_files darf höchstens {MAX_SYSLOG_KEEP_FILES} sein",
+                    "syslog.keep_files must be at most {MAX_SYSLOG_KEEP_FILES}"
+                )
             );
         }
         if !(MIN_BLKSIZE..=MAX_BLKSIZE).contains(&self.tftp.max_blksize) {

@@ -56,6 +56,48 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
                 220.0,
             );
         });
+        if p.save_file.is_some() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(crate::tr!("Neue Datei ab", "New file at"));
+                widgets::number(
+                    ui,
+                    crate::tr!(
+                        "Syslog-Datei rotieren ab MiB (0 = nie)",
+                        "Rotate syslog file at MiB (0 = never)"
+                    ),
+                    DragValue::new(&mut p.rotate_mb)
+                        .range(0..=1_048_576)
+                        .suffix(" MiB"),
+                );
+                ui.label(crate::tr!("aufbewahrte alte Dateien", "old files kept"));
+                widgets::number(
+                    ui,
+                    crate::tr!(
+                        "Anzahl aufbewahrter alter Syslog-Dateien",
+                        "Number of old syslog files kept"
+                    ),
+                    DragValue::new(&mut p.keep_files)
+                        .range(0..=crate::config::MAX_SYSLOG_KEEP_FILES),
+                );
+                let text = match (p.rotate_mb, p.keep_files) {
+                    (0, _) => crate::tr!(
+                        "(nie rotieren – die Datei wächst unbegrenzt)",
+                        "(never rotate – the file grows without limit)"
+                    )
+                    .to_string(),
+                    (mb, 0) => crate::trf!(
+                        "(ab {mb} MiB wird die Datei geleert – ältere Meldungen gehen verloren)",
+                        "(at {mb} MiB the file is emptied – older messages are lost)"
+                    ),
+                    (mb, n) => crate::trf!(
+                        "(.1 … .{n}, zusammen höchstens etwa {} MiB)",
+                        "(.1 … .{n}, at most about {} MiB in total)",
+                        mb.saturating_mul(u64::from(n) + 1)
+                    ),
+                };
+                hint(ui, text);
+            });
+        }
     }
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::tr!("Schweregrad", "Severity"));
