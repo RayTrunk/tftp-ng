@@ -151,6 +151,14 @@ Die **Sicherheits-Leitplanken** fassen zusammen, was offen ist: Schreibzugriff, 
 
 Der **Auto-Stopp** in der Kopfleiste beendet alle Dienste nach der gewählten Zeit. So bleibt kein Server versehentlich offen.
 
+## Darstellung und Schrift
+
+Unter **Einstellungen** lassen sich Design, Zoom und Sprache wählen, dazu zwei Schriften aus den installierten: **Schrift** für die Oberfläche und **Schrift für Daten** für Pfade, IPs, Logs und Syslog-Meldungen. In den Auswahllisten stehen festbreite Schriften in einer eigenen Gruppe, ein Suchfeld grenzt die Liste ein. „Eingebaut“ ist der Standard.
+
+Zeichen, die der gewählten Schrift fehlen, ergänzt das System automatisch, zum Beispiel Chinesisch, Japanisch oder Koreanisch. Solche Ersatzzeichen sind aber nicht genau doppelt so breit wie lateinische. Für exakt bündige CJK-Texte deshalb als Datenschrift eine festbreite Schrift mit CJK-Zeichen wählen, etwa MS Gothic, NSimSun, Sarasa Mono oder Noto Sans Mono CJK. Japanische Schriften wie MS Gothic zeigen den Backslash als `¥`, Windows-Pfade erscheinen dann als `C:¥Users¥…`. Das ist eine Eigenheit der Schrift, der Pfad selbst ist unverändert.
+
+In der Konfiguration heißen die Werte `font` und `mono_font` im Abschnitt `[ui]`. Ist eine Schrift nicht mehr installiert, nutzt tftp-NG die eingebaute.
+
 ## Kommandozeile
 
 ```

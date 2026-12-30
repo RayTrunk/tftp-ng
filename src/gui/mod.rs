@@ -5,6 +5,7 @@
 mod dashboard;
 mod dhcp;
 mod diag;
+mod fonts;
 mod help;
 mod services;
 mod settings;
@@ -124,6 +125,7 @@ pub struct GuiApp {
     diag_report: Option<Report>,
     diag_started: Option<Instant>,
     whitelist_buf: String,
+    font_catalog: fonts::FontCatalog,
     whitelist_profile: String,
 
     // TFTP & HTTP
@@ -174,6 +176,13 @@ impl GuiApp {
     fn new(cc: &eframe::CreationContext<'_>, init: GuiInit) -> Self {
         tracing::debug!(target: "core", "{}", crate::trf!("Fenster/GL bereit nach {} ms", "Window/GL ready after {} ms", init.started.elapsed().as_millis()));
         theme::apply(&cc.egui_ctx, init.config.ui.theme, init.config.ui.zoom);
+        if init.config.ui.font.is_some() || init.config.ui.mono_font.is_some() {
+            fonts::apply(
+                &cc.egui_ctx,
+                init.config.ui.font.clone(),
+                init.config.ui.mono_font.clone(),
+            );
+        }
         let saved = init.config.clone();
         #[allow(unused_mut)]
         let mut app = Self {
@@ -206,6 +215,7 @@ impl GuiApp {
             diag_report: None,
             diag_started: None,
             whitelist_buf: String::new(),
+            font_catalog: fonts::FontCatalog::default(),
             whitelist_profile: String::new(),
             new_iso: String::new(),
             new_rule: (String::new(), String::new()),

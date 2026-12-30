@@ -151,6 +151,14 @@ The **safeguards** summarize what is open: writes, uploads, client filter. The *
 
 **Auto-stop** in the top bar stops all services after the chosen time, so no server stays open by accident.
 
+## Appearance and fonts
+
+Under **Settings** you choose the theme, zoom and language, plus two of your installed fonts: **Font** for the interface and **Data font** for paths, IPs, logs and syslog messages. In the lists, monospace fonts form their own group, and a search field narrows the list. "Built-in" is the default.
+
+Characters the chosen font lacks are filled in by the system automatically, for example Chinese, Japanese or Korean. These substitute glyphs are not exactly twice as wide as Latin ones, though. For exactly aligned CJK text, choose a monospace font with CJK glyphs as the data font, such as MS Gothic, NSimSun, Sarasa Mono or Noto Sans Mono CJK. Japanese fonts like MS Gothic show the backslash as `¥`, so Windows paths appear as `C:¥Users¥…`. That is how the font draws it; the path itself is unchanged.
+
+In the configuration the values are called `font` and `mono_font` in the `[ui]` section. If a font is no longer installed, tftp-NG uses the built-in one.
+
 ## Command line
 
 ```

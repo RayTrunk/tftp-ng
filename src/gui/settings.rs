@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, RichText, Ui};
 
-use super::{GuiApp, theme, widgets};
+use super::{GuiApp, fonts, theme, widgets};
 use crate::config::{ThemeId, ZOOM_RANGE};
 use crate::i18n::Language;
 use crate::tr;
@@ -79,7 +79,47 @@ fn appearance(app: &mut GuiApp, ui: &mut Ui) {
                         .response
                         .accessible_name(tr!("Sprache", "Language"));
                     ui.end_row();
+
+                    let mut font_changed = false;
+                    ui.label(tr!("Schrift", "Font"));
+                    font_changed |= fonts::picker(
+                        ui,
+                        "font-ui",
+                        tr!("Schrift der Oberfläche", "Interface font"),
+                        &mut app.config.ui.font,
+                        &mut app.font_catalog,
+                        false,
+                    );
+                    ui.end_row();
+
+                    ui.label(tr!("Schrift für Daten", "Data font"));
+                    font_changed |= fonts::picker(
+                        ui,
+                        "font-mono",
+                        tr!(
+                            "Schrift für Daten (Pfade, IPs, Logs)",
+                            "Data font (paths, IPs, logs)"
+                        ),
+                        &mut app.config.ui.mono_font,
+                        &mut app.font_catalog,
+                        true,
+                    );
+                    ui.end_row();
+                    if font_changed {
+                        fonts::apply(
+                            ui.ctx(),
+                            app.config.ui.font.clone(),
+                            app.config.ui.mono_font.clone(),
+                        );
+                    }
                 });
+            widgets::hint(
+                ui,
+                tr!(
+                    "„Schrift für Daten“ gilt für Pfade, IPs, Logs und Syslog-Meldungen; festbreite Schriften stehen oben. Zeichen, die einer Schrift fehlen (z. B. Chinesisch, Japanisch, Koreanisch), ergänzt das System automatisch. Für exakt bündige CJK-Texte eine festbreite Schrift mit CJK-Zeichen wählen, etwa MS Gothic, Sarasa Mono oder Noto Sans Mono CJK.",
+                    "“Data font” is used for paths, IPs, logs and syslog messages; monospace fonts are listed first. Characters a font lacks (e.g. Chinese, Japanese, Korean) are filled in by the system automatically. For exactly aligned CJK text, choose a monospace font with CJK glyphs, such as MS Gothic, Sarasa Mono or Noto Sans Mono CJK."
+                ),
+            );
 
             if theme_id != app.config.ui.theme || zoom != app.config.ui.zoom {
                 app.config.ui.theme = theme_id;
@@ -164,10 +204,15 @@ fn about(app: &GuiApp, ui: &mut Ui) {
                 ui.label(crate::COPYRIGHT);
                 ui.end_row();
                 ui.label(muted(tr!("Lizenz", "License")));
-                ui.label(tr!(
-                    "MIT oder Apache-2.0, nach Wahl des Nutzers",
-                    "MIT or Apache-2.0, at your option"
-                ));
+                // Umbrechen statt die Spalte zu verbreitern – sonst ragt der Abschnitt bei
+                // breiten Schriften (z. B. Monospace als Oberflächenschrift) aus dem Fenster.
+                ui.add(
+                    egui::Label::new(tr!(
+                        "MIT oder Apache-2.0, nach Wahl des Nutzers",
+                        "MIT or Apache-2.0, at your option"
+                    ))
+                    .wrap(),
+                );
                 ui.end_row();
                 ui.label(muted(tr!("Projektseite", "Project page")));
                 let page = crate::homepage();

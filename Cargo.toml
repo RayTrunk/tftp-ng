@@ -21,6 +21,10 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 clap = { version = "4.6.10", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "glow", "default_fonts", "system_fonts", "wayland", "x11"], optional = true }
 egui_extras = { version = "0.37", default-features = false, optional = true }
+# Schriftwahl: installierte Schriften auflisten und laden (dieselben Versionen, die eframes
+# system_fonts ohnehin mitbringt).
+fontique = { version = "0.11.1", default-features = false, features = ["system", "fontconfig-dlopen"], optional = true }
+skrifa = { version = "0.44", default-features = false, features = ["std"], optional = true }
 flate2 = "1.1.11"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 if-addrs = "0.15.0"
@@ -55,7 +59,7 @@ strip = true
 default = ["gui"]
 # Grafische Oberfläche. Für einen rein headless, vollständig statischen
 # Linux-Build (musl): `cargo build --release --no-default-features`.
-gui = ["dep:eframe", "dep:egui_extras", "dep:resvg", "dep:rfd"]
+gui = ["dep:eframe", "dep:egui_extras", "dep:resvg", "dep:rfd", "dep:fontique", "dep:skrifa"]
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_NetworkManagement_IpHelper", "Win32_Globalization"] }

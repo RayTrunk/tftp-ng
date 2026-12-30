@@ -103,6 +103,10 @@ pub struct UiConfig {
     pub theme: ThemeId,
     /// Zoomfaktor der GUI (0.75 bis 2.0).
     pub zoom: f32,
+    /// Installierte Schriftfamilie für die Oberfläche; `None` = eingebaute Schrift.
+    pub font: Option<String>,
+    /// Installierte Schriftfamilie für Daten (Pfade, IPs, Logs); `None` = eingebaute Schrift.
+    pub mono_font: Option<String>,
 }
 
 impl Default for UiConfig {
@@ -110,6 +114,8 @@ impl Default for UiConfig {
         Self {
             theme: ThemeId::default(),
             zoom: 1.0,
+            font: None,
+            mono_font: None,
         }
     }
 }
