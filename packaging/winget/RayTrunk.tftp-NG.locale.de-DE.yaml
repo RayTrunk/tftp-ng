@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.28.0.schema.json
 
 PackageIdentifier: RayTrunk.tftp-NG
-PackageVersion: 0.7.1
+PackageVersion: 0.7.3
 PackageLocale: de-DE
 Publisher: R. Trunk
 PublisherUrl: https://github.com/RayTrunk
@@ -28,6 +28,6 @@ Tags:
 - tftp
 - tftp-server
 - tftpd64
-ReleaseNotesUrl: https://github.com/RayTrunk/tftp-ng/releases/tag/v0.7.1
+ReleaseNotesUrl: https://github.com/RayTrunk/tftp-ng/releases/tag/v0.7.3
 ManifestType: locale
 ManifestVersion: 1.28.0
