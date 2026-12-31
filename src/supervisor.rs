@@ -460,8 +460,8 @@ impl Supervisor {
             let after = Duration::from_secs(u64::from(p.auto_shutdown_minutes) * 60);
             shutdown.arm(after);
             info!(target: "core", "{}", crate::trf!(
-                "Auto-Shutdown in {}",
-                "Auto-shutdown in {}",
+                "Auto-Stopp in {}",
+                "Auto-stop in {}",
                 format_remaining(after)
             ));
         }
@@ -544,14 +544,14 @@ impl Supervisor {
             if minutes == 0 {
                 r.shutdown.disarm();
                 info!(target: "core", "{}", crate::tr!(
-                    "Auto-Shutdown deaktiviert",
-                    "Auto-shutdown disabled"
+                    "Auto-Stopp deaktiviert",
+                    "Auto-stop disabled"
                 ));
             } else {
                 r.shutdown.arm(Duration::from_secs(u64::from(minutes) * 60));
                 info!(target: "core", "{}", crate::trf!(
-                    "Auto-Shutdown in {minutes} Minuten",
-                    "Auto-shutdown in {minutes} minutes"
+                    "Auto-Stopp in {minutes} Minuten",
+                    "Auto-stop in {minutes} minutes"
                 ));
             }
         }

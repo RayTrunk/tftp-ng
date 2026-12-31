@@ -77,8 +77,8 @@ impl ShutdownController {
                     }
                     _ = sleep_until_opt(deadline) => {
                         tracing::warn!(target: "core", "{}", crate::tr!(
-                            "Auto-Shutdown-Timer abgelaufen, alle Dienste werden beendet",
-                            "Auto-shutdown timer expired, stopping all services"
+                            "Auto-Stopp abgelaufen, alle Dienste werden beendet",
+                            "Auto-stop expired, stopping all services"
                         ));
                         token.cancel();
                         return;

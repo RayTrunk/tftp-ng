@@ -363,7 +363,7 @@ async fn read_session(
         sock,
         peer,
         &req.filename.escape_debug().to_string(),
-        crate::tr!("gesendet", "sent to"),
+        crate::tr!("gesendet an", "sent to"),
         started,
         result,
     )
@@ -517,7 +517,7 @@ async fn write_session(
         sock,
         peer,
         &req.filename.escape_debug().to_string(),
-        crate::tr!("empfangen", "received from"),
+        crate::tr!("empfangen von", "received from"),
         started,
         result,
     )
@@ -535,11 +535,8 @@ async fn finish(
 ) {
     match result {
         Ok(bytes) => {
-            info!(target: "tftp", "{}", crate::trf!(
-                "{file} an/von {peer} {verb}: {}",
-                "{file} {verb} {peer}: {}",
-                format_rate(bytes, started.elapsed())
-            ));
+            // `verb` enthält schon die Präposition („gesendet an“ / „sent to“).
+            info!(target: "tftp", "{file} {verb} {peer}: {}", format_rate(bytes, started.elapsed()));
             transfer.finish(Ok(()));
         }
         Err(e) => {

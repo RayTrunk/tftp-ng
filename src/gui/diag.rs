@@ -276,13 +276,13 @@ fn security(app: &mut GuiApp, ui: &mut Ui) {
                 minutes > 0,
                 if minutes > 0 {
                     crate::trf!(
-                        "Auto-Shutdown nach {minutes} Minuten",
-                        "Auto-shutdown after {minutes} minutes"
+                        "Auto-Stopp nach {minutes} Minuten",
+                        "Auto-stop after {minutes} minutes"
                     )
                 } else {
                     crate::tr!(
-                        "Auto-Shutdown aus (oben unter „Auto-Stopp“ setzen)",
-                        "Auto-shutdown off (set “Auto-stop” above)"
+                        "Auto-Stopp aus (oben einstellen)",
+                        "Auto-stop off (set it above)"
                     )
                     .into()
                 },

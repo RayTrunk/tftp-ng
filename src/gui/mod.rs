@@ -388,8 +388,8 @@ impl GuiApp {
             self.running_profile = None;
             self.set_status(
                 crate::tr!(
-                    "Auto-Shutdown: alle Dienste wurden beendet",
-                    "Auto-shutdown: all services were stopped"
+                    "Auto-Stopp: alle Dienste wurden beendet",
+                    "Auto-stop: all services were stopped"
                 ),
                 false,
             );
